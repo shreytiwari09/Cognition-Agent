@@ -1,15 +1,29 @@
 import { createContext, useContext, useState, useCallback } from 'react'
+import type { ReactNode } from 'react'
 
-const ToastCtx = createContext(null)
+export type ToastType = 'success' | 'error' | 'warning' | 'info'
 
-const CONFIG = {
+interface ToastItemData {
+  id: number
+  message: string
+  type: ToastType
+  duration: number
+}
+
+interface ToastContextValue {
+  toast: (message: string, type?: ToastType, duration?: number) => void
+}
+
+const ToastCtx = createContext<ToastContextValue | null>(null)
+
+const CONFIG: Record<ToastType, { icon: string; color: string; bg: string }> = {
   success: { icon: 'check_circle', color: '#15803d', bg: '#dcfce7' },
   error:   { icon: 'error',        color: '#dc2626', bg: '#fee2e2' },
   warning: { icon: 'warning',      color: '#b45309', bg: '#fef3c7' },
   info:    { icon: 'info',         color: '#b02f00', bg: '#ffdbd1' },
 }
 
-function ToastItem({ toast, onDismiss }) {
+function ToastItem({ toast, onDismiss }: { toast: ToastItemData; onDismiss: (id: number) => void }) {
   const c = CONFIG[toast.type] || CONFIG.info
   return (
     <div className="anim-fade-up relative overflow-hidden flex items-center gap-3 bg-white rounded-2xl pl-3 pr-2 py-3 min-w-[280px] max-w-[400px]"
@@ -29,7 +43,7 @@ function ToastItem({ toast, onDismiss }) {
   )
 }
 
-function ToastStack({ toasts, onDismiss }) {
+function ToastStack({ toasts, onDismiss }: { toasts: ToastItemData[]; onDismiss: (id: number) => void }) {
   if (!toasts.length) return null
   return (
     <div className="fixed top-20 right-4 sm:right-6 flex flex-col gap-2 z-[9999] pointer-events-none">
@@ -40,16 +54,16 @@ function ToastStack({ toasts, onDismiss }) {
   )
 }
 
-export function ToastProvider({ children }) {
-  const [toasts, setToasts] = useState([])
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<ToastItemData[]>([])
 
-  const toast = useCallback((message, type = 'info', duration = 4000) => {
+  const toast = useCallback((message: string, type: ToastType = 'info', duration = 4000) => {
     const id = Date.now() + Math.random()
     setToasts(prev => [...prev, { id, message, type, duration }])
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), duration + 400)
   }, [])
 
-  const dismiss = useCallback((id) => {
+  const dismiss = useCallback((id: number) => {
     setToasts(prev => prev.filter(t => t.id !== id))
   }, [])
 
@@ -61,4 +75,9 @@ export function ToastProvider({ children }) {
   )
 }
 
-export const useToast = () => useContext(ToastCtx)
+export const useToast = (): ToastContextValue => {
+  // The provider wraps the routes (see App.tsx), so a missing context is a programming error
+  const ctx = useContext(ToastCtx)
+  if (!ctx) throw new Error('useToast must be used inside <ToastProvider>')
+  return ctx
+}

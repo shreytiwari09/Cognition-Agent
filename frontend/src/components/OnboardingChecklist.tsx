@@ -1,10 +1,24 @@
+import type { Role, TeamMember } from '../types'
 import { Icon } from './ui'
 
+export type ChecklistAction = 'upload' | 'team' | 'extension'
+
+interface Step {
+  id: string
+  title: string
+  done: boolean
+  status: string
+  action?: ChecklistAction
+  actionLabel?: string
+  alt?: ChecklistAction
+  altLabel?: string
+}
+
 // "Setup progress" card: what to do next, for owners and managers, until done or dismissed
-function buildSteps({ role, team, meetingCount }) {
+function buildSteps({ role, team, meetingCount }: { role?: Role; team: TeamMember[]; meetingCount: number }): Step[] {
   const managers  = team.filter(m => m.role === 'manager').length
   const employees = team.filter(m => m.role === 'employee').length
-  const upload = { id: 'upload', title: 'Add your first meeting', done: meetingCount > 0, status: `${meetingCount} uploaded`,
+  const upload: Step = { id: 'upload', title: 'Add your first meeting', done: meetingCount > 0, status: `${meetingCount} uploaded`,
                    action: 'upload', actionLabel: 'Upload', alt: 'extension', altLabel: 'Use extension' }
   if (role === 'pm') {
     return [
@@ -21,7 +35,14 @@ function buildSteps({ role, team, meetingCount }) {
   ]
 }
 
-export default function OnboardingChecklist({ role, team, meetingCount, dismissed, onAction, onDismiss }) {
+export default function OnboardingChecklist({ role, team, meetingCount, dismissed, onAction, onDismiss }: {
+  role?: Role
+  team: TeamMember[]
+  meetingCount: number
+  dismissed: boolean
+  onAction: (action: ChecklistAction) => void
+  onDismiss: () => void
+}) {
   const steps = buildSteps({ role, team, meetingCount })
   const required = steps.filter(s => s.status !== 'Optional')
   if (dismissed || required.every(s => s.done)) return null
@@ -49,8 +70,8 @@ export default function OnboardingChecklist({ role, team, meetingCount, dismisse
             {s.done || !s.action
               ? <span className="text-label-sm text-ink-2 whitespace-nowrap">{s.status}</span>
               : <div className="flex gap-1.5 shrink-0">
-                  {s.alt && <button onClick={() => onAction(s.alt)} className="btn btn-outline btn-sm">{s.altLabel}</button>}
-                  <button onClick={() => onAction(s.action)} className="btn btn-primary btn-sm">{s.actionLabel}</button>
+                  {s.alt && <button onClick={() => onAction(s.alt!)} className="btn btn-outline btn-sm">{s.altLabel}</button>}
+                  <button onClick={() => onAction(s.action!)} className="btn btn-primary btn-sm">{s.actionLabel}</button>
                 </div>}
           </div>
         ))}

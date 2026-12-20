@@ -3,17 +3,19 @@ import {
   getCompanyTeam, getCompanyInfo, getInvites, createInvite, revokeInvite,
   removeTeamMember, updateMemberRole, assignManager,
 } from '../api'
+import { detailMessage } from '../lib/errors'
 import { useToast } from '../contexts/ToastContext'
 import { useAuth } from '../contexts/AuthContext'
 import { Avatar, Chip, Icon, Loading, Segmented } from './ui'
 import { ROLE_LABEL, shortDate } from '../lib/format'
+import type { CompanyInfo, Invite, InviteRole, Role, TeamMember, Tone } from '../types'
 
-const ROLE_TONE = { pm: 'coral', manager: 'done', employee: 'outline' }
+const ROLE_TONE: Record<Role, Tone> = { pm: 'coral', manager: 'done', employee: 'outline' }
 
-function InvitePanel({ isOwner, managers, userId }) {
+function InvitePanel({ isOwner, managers, userId }: { isOwner: boolean; managers: TeamMember[]; userId: string }) {
   const { toast } = useToast()
-  const [invites, setInvites] = useState([])
-  const [role, setRole] = useState(isOwner ? 'manager' : 'employee')
+  const [invites, setInvites] = useState<Invite[]>([])
+  const [role, setRole] = useState<InviteRole>(isOwner ? 'manager' : 'employee')
   const [managerId, setManagerId] = useState('')
   const [creating, setCreating] = useState(false)
   const [copied, setCopied] = useState('')
@@ -32,13 +34,13 @@ function InvitePanel({ isOwner, managers, userId }) {
       setFresh(res.data.code)
       await load()
     } catch (err) {
-      toast(err.response?.data?.detail || 'Failed to create invite', 'error')
+      toast(detailMessage(err, 'Failed to create invite'), 'error')
     } finally {
       setCreating(false)
     }
   }
 
-  async function handleRevoke(code) {
+  async function handleRevoke(code: string) {
     try {
       await revokeInvite(code)
       setInvites(prev => prev.filter(i => i.code !== code))
@@ -48,7 +50,7 @@ function InvitePanel({ isOwner, managers, userId }) {
     }
   }
 
-  function copy(code) {
+  function copy(code: string) {
     navigator.clipboard.writeText(code)
     setCopied(code)
     setTimeout(() => setCopied(''), 1800)
@@ -69,7 +71,7 @@ function InvitePanel({ isOwner, managers, userId }) {
 
       <div className="flex flex-wrap items-center gap-2.5 mb-6">
         {isOwner && (
-          <Segmented value={role} onChange={setRole} options={[{ value: 'manager', label: 'A manager' }, { value: 'employee', label: 'An employee' }]} />
+          <Segmented<InviteRole> value={role} onChange={setRole} options={[{ value: 'manager', label: 'A manager' }, { value: 'employee', label: 'An employee' }]} />
         )}
         {isOwner && role === 'employee' && (
           <select value={managerId} onChange={e => setManagerId(e.target.value)} className="field w-auto">
@@ -112,8 +114,8 @@ export default function TeamPanel() {
   const { toast } = useToast()
   const { userProfile } = useAuth()
   const isOwner = userProfile?.role === 'pm'
-  const [team, setTeam] = useState([])
-  const [info, setInfo] = useState(null)
+  const [team, setTeam] = useState<TeamMember[]>([])
+  const [info, setInfo] = useState<CompanyInfo | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => { fetchAll() }, [])
@@ -132,19 +134,19 @@ export default function TeamPanel() {
 
   const managers = team.filter(m => m.role === 'manager')
 
-  async function run(action, success) {
+  async function run(action: () => Promise<unknown>, success: string) {
     try { await action(); toast(success, 'success'); fetchAll() }
-    catch (err) { toast(err.response?.data?.detail || 'That did not work. Try again.', 'error') }
+    catch (err) { toast(detailMessage(err, 'That did not work. Try again.'), 'error') }
   }
 
-  function canRemove(member) {
-    if (member.uid === userProfile.uid || member.role === 'pm') return false
+  function canRemove(member: TeamMember) {
+    if (member.uid === userProfile?.uid || member.role === 'pm') return false
     if (isOwner) return true
-    return member.role === 'employee' && member.managerId === userProfile.uid
+    return member.role === 'employee' && member.managerId === userProfile?.uid
   }
 
   if (loading) return <Loading label="Loading team…" />
-  const counts = team.reduce((acc, m) => ({ ...acc, [m.role]: (acc[m.role] || 0) + 1 }), {})
+  const counts = team.reduce<Partial<Record<Role, number>>>((acc, m) => ({ ...acc, [m.role]: (acc[m.role] || 0) + 1 }), {})
 
   return (
     <div className="flex flex-col gap-6">
@@ -162,7 +164,7 @@ export default function TeamPanel() {
         ))}
       </div>
 
-      <InvitePanel isOwner={isOwner} managers={managers} userId={userProfile.uid} />
+      <InvitePanel isOwner={isOwner} managers={managers} userId={userProfile?.uid ?? ''} />
 
       <div className="bento overflow-hidden">
         <div className="px-6 sm:px-8 py-5 border-b border-surface-container flex items-center justify-between">
@@ -174,19 +176,19 @@ export default function TeamPanel() {
         ) : (
           <div className="divide-y divide-surface-container">
             {team.map(member => {
-              const editable = isOwner && member.uid !== userProfile.uid && member.role !== 'pm'
+              const editable = isOwner && member.uid !== userProfile?.uid && member.role !== 'pm'
               return (
                 <div key={member.uid} className="px-6 sm:px-8 py-4 flex flex-wrap items-center gap-x-6 gap-y-3">
                   <div className="flex items-center gap-3 min-w-0 flex-1 basis-56">
                     <Avatar name={member.name} size={38} />
                     <div className="min-w-0">
-                      <p className="text-label-lg text-ink capitalize truncate">{member.name}{member.uid === userProfile.uid && <span className="text-ink-3 font-medium"> (you)</span>}</p>
+                      <p className="text-label-lg text-ink capitalize truncate">{member.name}{member.uid === userProfile?.uid && <span className="text-ink-3 font-medium"> (you)</span>}</p>
                       <p className="text-body-sm text-ink-2 truncate">{[member.jobTitle, member.department, member.email].filter(Boolean).join(' · ')}</p>
                     </div>
                   </div>
                   <div className="w-36">
                     {editable ? (
-                      <select value={member.role} onChange={e => run(() => updateMemberRole(member.uid, e.target.value), `${member.name} is now ${ROLE_LABEL[e.target.value]}`)}
+                      <select value={member.role} onChange={e => run(() => updateMemberRole(member.uid, e.target.value as InviteRole), `${member.name} is now ${ROLE_LABEL[e.target.value as InviteRole]}`)}
                               className="field py-1.5 px-3 text-label-md">
                         <option value="manager">Manager</option>
                         <option value="employee">Employee</option>

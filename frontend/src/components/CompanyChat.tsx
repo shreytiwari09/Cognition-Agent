@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef } from 'react'
+import type { FormEvent } from 'react'
 import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore'
 import { firestore } from '../firebase'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { ROLE_LABEL } from '../lib/format'
+import type { TeamChatMessage } from '../types'
 
 
 // Dev-only preview mode has no Firebase session, so chat stays offline there
@@ -14,12 +16,12 @@ export default function CompanyChat() {
   const { toast } = useToast()
   
   const [isOpen, setIsOpen] = useState(false)
-  const [messages, setMessages] = useState([])
+  const [messages, setMessages] = useState<TeamChatMessage[]>([])
   const [inputText, setInputText] = useState('')
   const [loading, setLoading] = useState(!previewMode())
   const [unread, setUnread] = useState(0)
   
-  const messagesEndRef = useRef(null)
+  const messagesEndRef = useRef<HTMLDivElement>(null)
   const prevLenRef = useRef(0)
 
   const companyId = userProfile?.companyId
@@ -33,9 +35,10 @@ export default function CompanyChat() {
     const q = query(messagesRef, orderBy('createdAt', 'asc'))
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const fetched = []
+      const fetched: TeamChatMessage[] = []
       snapshot.forEach(doc => {
-        fetched.push({ id: doc.id, ...doc.data() })
+        // Firestore hands back untyped DocumentData: this is where it is shaped into a TeamChatMessage
+        fetched.push({ id: doc.id, ...doc.data() } as TeamChatMessage)
       })
       
       // Track unread: if chat is closed and new messages arrived
@@ -70,7 +73,7 @@ export default function CompanyChat() {
   // Don't render if user isn't in a company (AFTER all hooks)
   if (!userProfile || !companyId) return null
 
-  async function handleSend(e) {
+  const handleSend = async (e: FormEvent) => {
     e.preventDefault()
     if (!inputText.trim()) return
 

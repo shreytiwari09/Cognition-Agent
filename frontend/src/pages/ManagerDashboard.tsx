@@ -2,16 +2,21 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import TeamPanel from '../components/TeamPanel'
 import { exportAuditLog, getTeamPerformance, validateTask } from '../api'
+import { detailMessage } from '../lib/errors'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { Avatar, Chip, EmptyState, Icon, Loading, ProgressBar, SectionHeader, Segmented, StatCard } from '../components/ui'
 import { PERSON_STATUS, SEVERITY, pct, rateTone, shortDate, titleCase } from '../lib/format'
+import type { AlertKind, MeetingDelivery, MemberPerformance, PendingApproval, PersonStatus, TaskDot, TeamAnalytics, WeeklyVelocity } from '../types'
+import type { ReactNode } from 'react'
+
+type MemberFilter = 'all' | 'flagged' | 'on_track' | 'no_tasks'
 
 const WINDOWS = [5, 10, 20]
-const ALERT_ICON = { behind: 'trending_down', overdue: 'schedule', declining: 'south_east', stale: 'hourglass_empty', overloaded: 'stacks', escalated: 'priority_high' }
-const RATE_TEXT = { done: 'text-done', pending: 'text-pending', overdue: 'text-overdue', info: 'text-ink-3' }
+const ALERT_ICON: Record<AlertKind, string> = { behind: 'trending_down', overdue: 'schedule', declining: 'south_east', stale: 'hourglass_empty', overloaded: 'stacks', escalated: 'priority_high' }
+const RATE_TEXT: Record<'done' | 'pending' | 'overdue' | 'info', string> = { done: 'text-done', pending: 'text-pending', overdue: 'text-overdue', info: 'text-ink-3' }
 
-function TaskSquares({ dots }) {
+function TaskSquares({ dots }: { dots: TaskDot[] }) {
   return (
     <div className="flex flex-wrap gap-1.5" title="One square per task from these meetings, oldest first">
       {dots.map((d, i) => (
@@ -24,10 +29,17 @@ function TaskSquares({ dots }) {
   )
 }
 
-function MemberCard({ member, windowSize, expanded, onToggle, onOpenMeeting }) {
+function MemberCard({ member, windowSize, expanded, onToggle, onOpenMeeting }: {
+  member: MemberPerformance
+  windowSize: number
+  expanded: boolean
+  onToggle: () => void
+  onOpenMeeting: (meetingId: string) => void
+}) {
   const s = PERSON_STATUS[member.status]
   const w = member.window
   const tone = rateTone(w.rate)
+  const oldest = member.oldestOverdue
   return (
     <div id={`member-${member.uid}`} className={`bento p-6 transition-shadow ${expanded ? 'ring-2 ring-coral/30' : ''}`}>
       <div className="flex items-start justify-between gap-4">
@@ -59,10 +71,10 @@ function MemberCard({ member, windowSize, expanded, onToggle, onOpenMeeting }) {
         </div>
       )}
 
-      {member.oldestOverdue && (
+      {oldest && (
         <p className="mt-4 text-body-sm text-overdue flex items-center gap-1.5">
           <Icon name="schedule" size={16} className="shrink-0" />
-          <span>Oldest overdue: <button onClick={() => onOpenMeeting(member.oldestOverdue.meetingId)} className="font-semibold hover:underline">{member.oldestOverdue.title}</button>, {member.oldestOverdue.daysLate} day{member.oldestOverdue.daysLate === 1 ? '' : 's'} late</span>
+          <span>Oldest overdue: <button onClick={() => onOpenMeeting(oldest.meetingId)} className="font-semibold hover:underline">{oldest.title}</button>, {oldest.daysLate} day{oldest.daysLate === 1 ? '' : 's'} late</span>
         </p>
       )}
 
@@ -104,7 +116,7 @@ function MemberCard({ member, windowSize, expanded, onToggle, onOpenMeeting }) {
   )
 }
 
-function SideCard({ title, icon, badge, children }) {
+function SideCard({ title, icon, badge, children }: { title: string; icon?: string; badge?: ReactNode; children: ReactNode }) {
   return (
     <div className="bento p-6">
       <div className="flex items-center justify-between gap-3 mb-4">
@@ -116,10 +128,10 @@ function SideCard({ title, icon, badge, children }) {
   )
 }
 
-function VelocityChart({ weeks }) {
+function VelocityChart({ weeks }: { weeks?: WeeklyVelocity[] }) {
   if (!weeks?.length) return null
   const max = Math.max(1, ...weeks.flatMap(w => [w.created, w.completed]))
-  const label = iso => new Date(`${iso}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  const label = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
   const last = weeks[weeks.length - 1], prev = weeks[weeks.length - 2]
   // This week isn't over, so compare "so far" rather than showing a misleading drop
   return (
@@ -144,7 +156,7 @@ function VelocityChart({ weeks }) {
   )
 }
 
-function CompletionChart({ meetings }) {
+function CompletionChart({ meetings }: { meetings: MeetingDelivery[] }) {
   const rows = [...meetings].reverse().slice(-8)
   if (!rows.length) return null
   return (
@@ -173,12 +185,12 @@ export default function ManagerDashboard() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const activeTab = params.get('tab') === 'members' ? 'members' : 'performance'
-  const [data, setData] = useState(null)
+  const [data, setData] = useState<TeamAnalytics | null>(null)
   const [loading, setLoading] = useState(true)
   const [windowSize, setWindowSize] = useState(10)
-  const [expanded, setExpanded] = useState(null)
-  const [filter, setFilter] = useState('all')
-  const [deciding, setDeciding] = useState(null)
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [filter, setFilter] = useState<MemberFilter>('all')
+  const [deciding, setDeciding] = useState<string | null>(null)
   const isOwner = userProfile?.role === 'pm'
   const [exporting, setExporting] = useState(false)
 
@@ -200,36 +212,35 @@ export default function ManagerDashboard() {
   function load(win = windowSize) {
     return getTeamPerformance(win)
       .then(res => setData(res.data))
-      .catch(err => toast(err.response?.data?.detail || 'Failed to load team performance', 'error'))
+      .catch(err => toast(detailMessage(err, 'Failed to load team performance'), 'error'))
       .finally(() => setLoading(false))
   }
 
   useEffect(() => { if (user) load(windowSize) }, [user, windowSize])
 
-  function focusMember(uid) {
+  function focusMember(uid: string) {
     setFilter('all')
     setExpanded(uid)
     setTimeout(() => document.getElementById(`member-${uid}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60)
   }
 
-  async function decide(task, decision) {
+  async function decide(task: PendingApproval, decision: 'approved' | 'rejected') {
     setDeciding(task.id)
     try {
       await validateTask(task.id, { validated: decision })
       toast(`“${task.title}” ${decision}`, decision === 'approved' ? 'success' : 'warning')
       await load()
     } catch (err) {
-      toast(err.response?.data?.detail || 'Only the team’s manager or the owner can do that', 'error')
+      toast(detailMessage(err, 'Only the team’s manager or the owner can do that'), 'error')
     } finally {
       setDeciding(null)
     }
   }
 
-  const sm = data?.summary
   const members = (data?.members || []).filter(m =>
     filter === 'all' || (filter === 'flagged' ? ['at_risk', 'attention'].includes(m.status) : m.status === filter))
   const serious = (data?.alerts || []).filter(a => a.severity !== 'info')
-  const count = s => (data?.members || []).filter(m => (s === 'flagged' ? ['at_risk', 'attention'].includes(m.status) : m.status === s)).length
+  const count = (s: 'flagged' | PersonStatus) => (data?.members || []).filter(m => (s === 'flagged' ? ['at_risk', 'attention'].includes(m.status) : m.status === s)).length
 
   return (
     <div>
@@ -263,13 +274,13 @@ export default function ManagerDashboard() {
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-5 mb-8">
-            <StatCard title="Completion rate" icon="task_alt" value={pct(sm.completionRate)} tone={rateTone(sm.completionRate)} sub={`${sm.done} of ${sm.assigned} tasks done`}>
-              <div className="mt-3"><ProgressBar value={sm.completionRate || 0} tone="done" /></div>
+            <StatCard title="Completion rate" icon="task_alt" value={pct(data.summary.completionRate)} tone={rateTone(data.summary.completionRate)} sub={`${data.summary.done} of ${data.summary.assigned} tasks done`}>
+              <div className="mt-3"><ProgressBar value={data.summary.completionRate || 0} tone="done" /></div>
             </StatCard>
-            <StatCard hero title="Overdue impact" icon="warning" value={sm.overdue} unit="overdue" sub={`${sm.escalated} escalated · requires follow-up`} />
-            <StatCard title="On-time delivery" icon="timer" value={pct(sm.onTimeRate)} sub="of finished tasks with a deadline" />
-            <StatCard title="People at risk" icon="person_alert" value={sm.atRisk} tone={sm.atRisk ? 'overdue' : undefined} sub={`${sm.needAttention} more need attention`} />
-            <StatCard title="Awaiting sign-off" icon="approval" value={sm.pendingApproval} tone={sm.pendingApproval ? 'coral' : undefined} sub="AI tasks flagged for review" />
+            <StatCard hero title="Overdue impact" icon="warning" value={data.summary.overdue} unit="overdue" sub={`${data.summary.escalated} escalated · requires follow-up`} />
+            <StatCard title="On-time delivery" icon="timer" value={pct(data.summary.onTimeRate)} sub="of finished tasks with a deadline" />
+            <StatCard title="People at risk" icon="person_alert" value={data.summary.atRisk} tone={data.summary.atRisk ? 'overdue' : undefined} sub={`${data.summary.needAttention} more need attention`} />
+            <StatCard title="Awaiting sign-off" icon="approval" value={data.summary.pendingApproval} tone={data.summary.pendingApproval ? 'coral' : undefined} sub="AI tasks flagged for review" />
           </div>
 
           {serious.length > 0 ? (
@@ -304,7 +315,7 @@ export default function ManagerDashboard() {
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             <div className="xl:col-span-8 min-w-0">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                <Segmented value={filter} onChange={setFilter} className="overflow-x-auto no-scrollbar" options={[
+                <Segmented<MemberFilter> value={filter} onChange={setFilter} className="overflow-x-auto no-scrollbar" options={[
                   { value: 'all', label: 'Everyone', count: data.members.length },
                   { value: 'flagged', label: 'Flagged', count: count('flagged') },
                   { value: 'on_track', label: 'On track', count: count('on_track') },

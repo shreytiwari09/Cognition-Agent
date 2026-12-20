@@ -1,19 +1,16 @@
 import { useState } from 'react'
 import { Avatar, Chip, EvidenceQuote, Icon, ProgressBar } from './ui'
-import { TASK_STATUS, daysUntil, relativeDay, shortDate, titleCase } from '../lib/format'
+import { TASK_STATUS, confidenceMeta, daysUntil, relativeDay, shortDate, titleCase } from '../lib/format'
+import type { TaskAcceptance, TaskEdits, TeamMember, Task, Tone } from '../types'
 
-const ACCEPTANCE = {
+const ACCEPTANCE: Record<TaskAcceptance, { label: string; tone: Tone; icon: string }> = {
   pending:  { label: 'Awaiting acceptance', tone: 'pending', icon: 'hourglass_top' },
   accepted: { label: 'Accepted', tone: 'done', icon: 'how_to_reg' },
   declined: { label: 'Declined', tone: 'overdue', icon: 'do_not_disturb_on' },
 }
 
-function confidenceMeta(c) {
-  return c >= 80 ? { label: 'High', tone: 'done' } : c >= 50 ? { label: 'Moderate', tone: 'pending' } : { label: 'Low', tone: 'overdue' }
-}
-
 // "Oct 14" + "in 3 days" / "overdue by 2 days" / "No deadline set"
-function deadlineInfo(task) {
+function deadlineInfo(task: Task) {
   const raw = task.deadline_date || task.deadline
   const days = daysUntil(raw)
   if (days === null) {
@@ -25,7 +22,11 @@ function deadlineInfo(task) {
   return { date: shortDate(raw), rel: days === 0 ? 'due today' : `${relativeDay(raw).toLowerCase()}`, tone: days <= 2 ? 'text-pending' : 'text-ink-2' }
 }
 
-function ReassignControl({ task, teamMembers, onReassign }) {
+function ReassignControl({ task, teamMembers, onReassign }: {
+  task: Task
+  teamMembers: TeamMember[]
+  onReassign: (taskId: string, uid: string) => Promise<void>
+}) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   if (!open) return <button onClick={() => setOpen(true)} className="btn btn-secondary btn-sm"><Icon name="swap_horiz" size={16} />Reassign</button>
@@ -39,7 +40,12 @@ function ReassignControl({ task, teamMembers, onReassign }) {
   )
 }
 
-function EditForm({ task, teamMembers, onSave, onCancel }) {
+function EditForm({ task, teamMembers, onSave, onCancel }: {
+  task: Task
+  teamMembers: TeamMember[]
+  onSave: (edits: TaskEdits) => void
+  onCancel: () => void
+}) {
   const [title, setTitle] = useState(task.title || '')
   const [assignee, setAssignee] = useState(task.assigned_to || '')
   const [deadline, setDeadline] = useState(task.deadline_date || '')
@@ -83,7 +89,14 @@ function EditForm({ task, teamMembers, onSave, onCancel }) {
 }
 
 // A task extracted from a meeting. `canReview` shows approve / edit / reject for owners and the team's manager.
-export default function TaskCard({ task, index, canReview = false, onValidate, onReassign, teamMembers = [] }) {
+export default function TaskCard({ task, index, canReview = false, onValidate, onReassign, teamMembers = [] }: {
+  task: Task
+  index?: number
+  canReview?: boolean
+  onValidate: (taskId: string, decision: 'approved' | 'rejected', edits?: TaskEdits) => Promise<void>
+  onReassign?: (taskId: string, uid: string) => Promise<void>
+  teamMembers?: TeamMember[]
+}) {
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const status = TASK_STATUS[task.status] || { label: task.status, tone: 'info' }
@@ -94,9 +107,9 @@ export default function TaskCard({ task, index, canReview = false, onValidate, o
   const conf = Math.round(task.confidence || 0)
   const cm = confidenceMeta(conf)
   const deadline = deadlineInfo(task)
-  const acceptance = ACCEPTANCE[task.acceptance]
+  const acceptance = task.acceptance && ACCEPTANCE[task.acceptance]
 
-  async function decide(decision, edits = {}) {
+  async function decide(decision: 'approved' | 'rejected', edits: TaskEdits = {}) {
     setBusy(true)
     try { await onValidate(task.id, decision, edits); setEditing(false) } finally { setBusy(false) }
   }
@@ -133,7 +146,7 @@ export default function TaskCard({ task, index, canReview = false, onValidate, o
             <div className="mt-3 rounded-tile bg-coral-wash px-4 py-3 flex gap-2.5">
               <Icon name="warning" size={18} className="text-coral shrink-0 mt-px" />
               <div>
-                <p className="eyebrow text-coral-deep mb-0.5">{task.acceptance === 'declined' ? 'Declined by the assignee' : 'Flagged by the agents'}</p>
+                <p className="eyebrow text-coral-deep mb-0.5">{task.acceptance === 'declined' ? 'Declined by the assignee' : 'Flagged by the agent'}</p>
                 <p className="text-body-sm text-ink">{task.review_reason}</p>
               </div>
             </div>
@@ -174,7 +187,7 @@ export default function TaskCard({ task, index, canReview = false, onValidate, o
             </div>
           </div>
 
-          {(task.progress > 0 || task.progressNote) && (
+          {((task.progress ?? 0) > 0 || task.progressNote) && (
             <div className="mt-4 tile px-4 py-3">
               <div className="flex items-center justify-between mb-1.5">
                 <span className="eyebrow text-ink-3">Progress</span>

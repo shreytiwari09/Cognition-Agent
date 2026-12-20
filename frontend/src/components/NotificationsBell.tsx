@@ -3,13 +3,14 @@ import { useNavigate } from 'react-router-dom'
 import { getNotifications } from '../api'
 import { useAuth } from '../contexts/AuthContext'
 import { relativeDay } from '../lib/format'
+import type { Notification, NotificationKind } from '../types'
 import { Icon } from './ui'
 
-const KIND_ICON = {
+const KIND_ICON: Record<NotificationKind, [string, string]> = {
   accept: ['assignment_ind', 'bg-coral-wash text-coral-deep'], overdue: ['schedule', 'bg-overdue-bg text-overdue'],
   due: ['event', 'bg-pending-bg text-pending'], declined: ['do_not_disturb_on', 'bg-overdue-bg text-overdue'],
   review: ['approval', 'bg-pending-bg text-pending'], meeting: ['task_alt', 'bg-forest-soft text-forest'],
-  failed: ['error', 'bg-overdue-bg text-overdue'],
+  failed: ['error', 'bg-overdue-bg text-overdue'], approval: ['how_to_reg', 'bg-pending-bg text-pending'],
 }
 const POLL_MS = 60000
 
@@ -17,9 +18,9 @@ const POLL_MS = 60000
 export default function NotificationsBell() {
   const { userProfile } = useAuth()
   const navigate = useNavigate()
-  const ref = useRef(null)
+  const ref = useRef<HTMLDivElement>(null)
   const seenKey = `notifications_seen_${userProfile?.uid}`
-  const [items, setItems] = useState([])
+  const [items, setItems] = useState<Notification[]>([])
   const [open, setOpen] = useState(false)
   const [lastSeen, setLastSeen] = useState(() => { try { return localStorage.getItem(seenKey) || '' } catch { return '' } })
 
@@ -33,8 +34,8 @@ export default function NotificationsBell() {
 
   useEffect(() => {
     if (!open) return
-    const onClick = e => { if (!ref.current?.contains(e.target)) setOpen(false) }
-    const onKey = e => { if (e.key === 'Escape') setOpen(false) }
+    const onClick = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', onClick)
     document.addEventListener('keydown', onKey)
     return () => { document.removeEventListener('mousedown', onClick); document.removeEventListener('keydown', onKey) }

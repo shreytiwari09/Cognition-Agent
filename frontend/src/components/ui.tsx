@@ -1,6 +1,8 @@
+import type { ReactNode } from 'react'
 import { avatarColor, initials } from '../lib/format'
+import type { Tone } from '../types'
 
-const TONES = {
+const TONES: Record<Tone, string> = {
   done:      'bg-done-bg text-done',
   pending:   'bg-pending-bg text-pending',
   overdue:   'bg-overdue-bg text-overdue',
@@ -10,12 +12,12 @@ const TONES = {
   dark:      'bg-panel text-white',
   outline:   'bg-white text-ink-2 border border-inset',
 }
-const DOTS = {
+const DOTS: Record<Tone, string> = {
   done: 'bg-done', pending: 'bg-pending', overdue: 'bg-overdue', escalated: 'bg-escalated',
   info: 'bg-ink-3', coral: 'bg-coral', dark: 'bg-white', outline: 'bg-ink-3',
 }
 
-export function Icon({ name, className = '', fill = false, size }) {
+export function Icon({ name, className = '', fill = false, size }: { name: string; className?: string; fill?: boolean; size?: number }) {
   return (
     <span className={`icon ${fill ? 'icon-fill' : ''} ${className}`} style={size ? { fontSize: size } : undefined} aria-hidden="true">
       {name}
@@ -23,7 +25,7 @@ export function Icon({ name, className = '', fill = false, size }) {
   )
 }
 
-export function Logo({ dark = false, compact = false }) {
+export function Logo({ dark = false, compact = false }: { dark?: boolean; compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
       <div className="w-9 h-9 rounded-xl bg-coral flex items-center justify-center shadow-coral shrink-0">
@@ -41,7 +43,7 @@ export function Logo({ dark = false, compact = false }) {
   )
 }
 
-export function Avatar({ name, size = 32, ring = false }) {
+export function Avatar({ name, size = 32, ring = false }: { name: string; size?: number; ring?: boolean }) {
   return (
     <div
       className={`rounded-full flex items-center justify-center text-white font-bold shrink-0 ${ring ? 'ring-2 ring-white' : ''}`}
@@ -53,7 +55,7 @@ export function Avatar({ name, size = 32, ring = false }) {
   )
 }
 
-export function AvatarStack({ names = [], max = 4, size = 28 }) {
+export function AvatarStack({ names = [], max = 4, size = 28 }: { names?: string[]; max?: number; size?: number }) {
   const shown = names.slice(0, max)
   return (
     <div className="flex items-center">
@@ -66,7 +68,9 @@ export function AvatarStack({ names = [], max = 4, size = 28 }) {
   )
 }
 
-export function Chip({ tone = 'info', dot = false, pulse = false, children, className = '' }) {
+export function Chip({ tone = 'info', dot = false, pulse = false, children, className = '' }: {
+  tone?: Tone; dot?: boolean; pulse?: boolean; children?: ReactNode; className?: string
+}) {
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] leading-none font-semibold whitespace-nowrap ${TONES[tone] || TONES.info} ${className}`}>
       {dot && <span className={`w-1.5 h-1.5 rounded-full ${DOTS[tone] || DOTS.info} ${pulse ? 'anim-pulse' : ''}`} />}
@@ -75,13 +79,13 @@ export function Chip({ tone = 'info', dot = false, pulse = false, children, clas
   )
 }
 
-export function Spinner({ size = 28 }) {
+export function Spinner({ size = 28 }: { size?: number }) {
   return (
     <div className="anim-spin rounded-full border-[3px] border-coral-soft border-t-coral" style={{ width: size, height: size }} />
   )
 }
 
-export function Loading({ label = 'Loading…' }) {
+export function Loading({ label = 'Loading…' }: { label?: string }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-24 text-ink-2 text-body-md">
       <Spinner />{label}
@@ -89,7 +93,9 @@ export function Loading({ label = 'Loading…' }) {
   )
 }
 
-export function EmptyState({ icon = 'inbox', title, text, action }) {
+export function EmptyState({ icon = 'inbox', title, text, action }: {
+  icon?: string; title: string; text?: string; action?: ReactNode
+}) {
   return (
     <div className="bento flex flex-col items-center text-center px-6 py-14">
       <div className="w-14 h-14 rounded-2xl bg-coral-wash text-coral flex items-center justify-center mb-4">
@@ -102,7 +108,11 @@ export function EmptyState({ icon = 'inbox', title, text, action }) {
   )
 }
 
-export function ProgressBar({ value = 0, tone = 'coral', height = 6, track = 'bg-subtle' }) {
+type BarTone = 'coral' | 'done' | 'pending' | 'overdue' | 'dark' | 'info'
+
+export function ProgressBar({ value = 0, tone = 'coral', height = 6, track = 'bg-subtle' }: {
+  value?: number; tone?: BarTone; height?: number; track?: string
+}) {
   const fill = { coral: 'bg-coral', done: 'bg-done', pending: 'bg-[#f59e0b]', overdue: 'bg-overdue', dark: 'bg-panel', info: 'bg-ink-3' }[tone]
   return (
     <div className={`w-full rounded-full overflow-hidden ${track}`} style={{ height }}>
@@ -111,7 +121,12 @@ export function ProgressBar({ value = 0, tone = 'coral', height = 6, track = 'bg
   )
 }
 
-export function Segmented({ options, value, onChange, className = '' }) {
+export function Segmented<T extends string>({ options, value, onChange, className = '' }: {
+  options: { value: T; label: string; count?: number }[]
+  value: T
+  onChange: (value: T) => void
+  className?: string
+}) {
   return (
     <div className={`segmented ${className}`}>
       {options.map(o => (
@@ -123,7 +138,10 @@ export function Segmented({ options, value, onChange, className = '' }) {
   )
 }
 
-export function StatCard({ title, icon, value, unit, sub, tone, children, hero = false }) {
+export function StatCard({ title, icon, value, unit, sub, tone, children, hero = false }: {
+  title: string; icon?: string; value: ReactNode; unit?: string; sub?: ReactNode
+  tone?: Tone; children?: ReactNode; hero?: boolean
+}) {
   if (hero) {
     return (
       <div className="rounded-bento bg-coral text-white p-6 shadow-coral flex flex-col justify-between min-h-[176px]">
@@ -139,7 +157,7 @@ export function StatCard({ title, icon, value, unit, sub, tone, children, hero =
       </div>
     )
   }
-  const color = { done: 'text-done', overdue: 'text-overdue', pending: 'text-pending', coral: 'text-coral' }[tone] || 'text-ink'
+  const color = (tone && ({ done: 'text-done', overdue: 'text-overdue', pending: 'text-pending', coral: 'text-coral' } as Partial<Record<Tone, string>>)[tone]) || 'text-ink'
   return (
     <div className="bento p-6 flex flex-col justify-between min-h-[176px]">
       <div className="flex items-start justify-between gap-3">
@@ -155,7 +173,9 @@ export function StatCard({ title, icon, value, unit, sub, tone, children, hero =
   )
 }
 
-export function SectionHeader({ eyebrow, title, subtitle, actions }) {
+export function SectionHeader({ eyebrow, title, subtitle, actions }: {
+  eyebrow?: ReactNode; title: string; subtitle?: string; actions?: ReactNode
+}) {
   return (
     <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 mb-8">
       <div className="min-w-0">
@@ -168,7 +188,9 @@ export function SectionHeader({ eyebrow, title, subtitle, actions }) {
   )
 }
 
-export function EvidenceQuote({ quote, speaker, label = 'Verbatim evidence', tone = 'coral', compact = false }) {
+export function EvidenceQuote({ quote, speaker, label = 'Verbatim evidence', tone = 'coral', compact = false }: {
+  quote?: string; speaker?: string; label?: string; tone?: 'coral' | 'done' | 'overdue'; compact?: boolean
+}) {
   if (!quote) return null
   const bar = tone === 'done' ? 'border-done' : tone === 'overdue' ? 'border-overdue' : 'border-coral'
   return (

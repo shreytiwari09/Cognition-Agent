@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { checkOverdueTasks, decideTask, getMeetings, getMyTasks, updateTaskProgress, updateTaskStatus } from '../api'
+import { detailMessage } from '../lib/errors'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { Avatar, AvatarStack, Chip, EmptyState, EvidenceQuote, Icon, Loading, ProgressBar, Segmented } from '../components/ui'
 import { ROLE_LABEL, daysUntil, duration, greeting, shortDate, relativeDay } from '../lib/format'
+import type { ToastType } from '../contexts/ToastContext'
+import type { Meeting, Task, TaskStatus } from '../types'
 
-function isOverdue(t) {
+type Filter = 'all' | 'accept' | 'pending' | 'done' | 'overdue'
+
+function isOverdue(t: Task) {
   if (t.status === 'done') return false
   if (t.status === 'overdue' || t.status === 'escalated') return true
   const d = daysUntil(t.deadline_date || t.deadline)
   return d !== null && d < 0
 }
 
-function DueChip({ task }) {
+function DueChip({ task }: { task: Task }) {
   if (task.status === 'done') return <Chip tone="done" dot>Done</Chip>
   if (task.status === 'escalated') return <Chip tone="escalated" dot>Escalated</Chip>
   const d = daysUntil(task.deadline_date || task.deadline)
@@ -23,7 +28,7 @@ function DueChip({ task }) {
   return <Chip tone={d <= 3 ? 'pending' : 'outline'} dot>Due in {d} day{d === 1 ? '' : 's'}</Chip>
 }
 
-function ProgressRing({ value }) {
+function ProgressRing({ value }: { value: number }) {
   const pctValue = Math.round(value * 100)
   return (
     <div className="relative w-20 h-20 shrink-0">
@@ -37,14 +42,14 @@ function ProgressRing({ value }) {
 }
 
 // How much of the time between getting a task and its deadline has passed (0-1), or null without dates
-function timeUsed(task) {
+function timeUsed(task: Task) {
   const created = task.createdAt ? new Date(task.createdAt) : null
   const due = task.deadline_date ? new Date(`${task.deadline_date}T23:59:59`) : null
-  if (!created || !due || Number.isNaN(created) || Number.isNaN(due) || due <= created) return null
-  return Math.min(1, Math.max(0, (Date.now() - created) / (due - created)))
+  if (!created || !due || Number.isNaN(created.getTime()) || Number.isNaN(due.getTime()) || due <= created) return null
+  return Math.min(1, Math.max(0, (Date.now() - created.getTime()) / (due.getTime() - created.getTime())))
 }
 
-function AcceptBanner({ onDecide, busy }) {
+function AcceptBanner({ onDecide, busy }: { onDecide: (accept: boolean, reason?: string) => void; busy: boolean }) {
   const [declining, setDeclining] = useState(false)
   const [reason, setReason] = useState('')
   return (
@@ -69,7 +74,12 @@ function AcceptBanner({ onDecide, busy }) {
   )
 }
 
-function ProgressEditor({ task, onSave, busy, onCancel }) {
+function ProgressEditor({ task, onSave, busy, onCancel }: {
+  task: Task
+  onSave: (value: number, note: string) => Promise<void>
+  busy: boolean
+  onCancel: () => void
+}) {
   const [value, setValue] = useState(task.progress || 0)
   const [note, setNote] = useState('')
   return (
@@ -88,7 +98,15 @@ function ProgressEditor({ task, onSave, busy, onCancel }) {
   )
 }
 
-function WorkCard({ task, meetingTitle, onStatus, onDecide, onProgress, busy, onOpenMeeting }) {
+function WorkCard({ task, meetingTitle, onStatus, onDecide, onProgress, busy, onOpenMeeting }: {
+  task: Task
+  meetingTitle?: string
+  onStatus: (status: TaskStatus) => void
+  onDecide: (accept: boolean, reason?: string) => void
+  onProgress: (progress: number, note: string) => Promise<void>
+  busy: boolean
+  onOpenMeeting: () => void
+}) {
   const [editingProgress, setEditingProgress] = useState(false)
   const overdue = isOverdue(task)
   const done = task.status === 'done'
@@ -126,10 +144,10 @@ function WorkCard({ task, meetingTitle, onStatus, onDecide, onProgress, busy, on
         </button>
       )}
 
-      {!done && task.progress > 0 && !editingProgress && (
+      {!done && (task.progress ?? 0) > 0 && !editingProgress && (
         <div className="mt-4">
           <div className="flex justify-between text-[12px] mb-1"><span className="text-ink-2">Your progress{task.progressNote ? `: “${task.progressNote}”` : ''}</span><span className="text-ink font-semibold">{task.progress}%</span></div>
-          <ProgressBar value={task.progress / 100} tone="coral" height={5} />
+          <ProgressBar value={(task.progress ?? 0) / 100} tone="coral" height={5} />
         </div>
       )}
       {editingProgress && <ProgressEditor task={task} busy={busy} onCancel={() => setEditingProgress(false)}
@@ -160,12 +178,12 @@ export default function EmployeeDashboard() {
   const { userProfile, user } = useAuth()
   const { toast } = useToast()
   const navigate = useNavigate()
-  const [tasks, setTasks] = useState([])
-  const [meetings, setMeetings] = useState([])
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [meetings, setMeetings] = useState<Meeting[]>([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
-  const [busy, setBusy] = useState(null)
+  const [busy, setBusy] = useState<string | null>(null)
   const [welcomeDismissed, setWelcomeDismissed] = useState(true)
   const isStaff = userProfile?.role === 'pm' || userProfile?.role === 'manager'
 
@@ -185,28 +203,28 @@ export default function EmployeeDashboard() {
     }
   }
 
-  async function run(task, action, success, tone = 'success') {
+  async function run(task: Task, action: () => Promise<unknown>, success: string, tone: ToastType = 'success') {
     setBusy(task.id)
     try {
       await action()
       toast(success, tone)
       await fetchTasks()
     } catch (err) {
-      toast(err.response?.data?.detail || 'Could not update the task', 'error')
+      toast(detailMessage(err, 'Could not update the task'), 'error')
     } finally {
       setBusy(null)
     }
   }
 
-  async function handleStatus(task, status) {
+  async function handleStatus(task: Task, status: TaskStatus) {
     setBusy(task.id)
     try {
       await updateTaskStatus(task.id, { status })
-      const labels = { done: 'marked as done', escalated: 'escalated to your manager', pending: 'reopened' }
+      const labels: Partial<Record<TaskStatus, string>> = { done: 'marked as done', escalated: 'escalated to your manager', pending: 'reopened' }
       toast(`“${task.title}” ${labels[status] || status}`, status === 'done' ? 'success' : 'info')
       await fetchTasks()
     } catch (err) {
-      toast(err.response?.data?.detail || 'Could not update the task', 'error')
+      toast(detailMessage(err, 'Could not update the task'), 'error')
     } finally {
       setBusy(null)
     }
@@ -222,12 +240,12 @@ export default function EmployeeDashboard() {
   const rate = tasks.length ? groups.done.length / tasks.length : 0
   const weekStart = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d })()
   const lastWeekStart = new Date(weekStart.getTime() - 7 * 86400000)
-  const doneIn = (from, to) => groups.done.filter(t => t.completedAt && new Date(t.completedAt) >= from && new Date(t.completedAt) < to).length
+  const doneIn = (from: Date, to: Date) => groups.done.filter(t => t.completedAt && new Date(t.completedAt) >= from && new Date(t.completedAt) < to).length
   const doneThisWeek = doneIn(weekStart, new Date(8.64e15))
   const doneLastWeek = doneIn(lastWeekStart, weekStart)
   const weekDelta = doneThisWeek - doneLastWeek
   const awaiting = tasks.filter(t => t.acceptance === 'pending' && t.status !== 'done')
-  const myByMeeting = tasks.reduce((acc, t) => {
+  const myByMeeting = tasks.reduce<Record<string, { total: number; overdue: number; done: number }>>((acc, t) => {
     const m = acc[t.meeting_id] || (acc[t.meeting_id] = { total: 0, overdue: 0, done: 0 })
     m.total++; if (isOverdue(t)) m.overdue++; if (t.status === 'done') m.done++
     return acc
@@ -236,7 +254,7 @@ export default function EmployeeDashboard() {
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase()
     const base = filter === 'all' ? tasks : filter === 'accept' ? tasks.filter(t => t.acceptance === 'pending' && t.status !== 'done') : groups[filter]
-    const rank = t => (t.status === 'done' ? 1e6 : t.acceptance === 'pending' ? -1e6 : isOverdue(t) ? -1e5 : daysUntil(t.deadline_date || t.deadline) ?? 1e5)
+    const rank = (t: Task) => (t.status === 'done' ? 1e6 : t.acceptance === 'pending' ? -1e6 : isOverdue(t) ? -1e5 : daysUntil(t.deadline_date || t.deadline) ?? 1e5)
     return base
       .filter(t => !q || t.title.toLowerCase().includes(q) || (t.evidence_quote || '').toLowerCase().includes(q))
       .sort((a, b) => rank(a) - rank(b))
@@ -253,9 +271,9 @@ export default function EmployeeDashboard() {
           <div className="w-11 h-11 rounded-full bg-coral text-white flex items-center justify-center shrink-0"><Icon name="auto_awesome" /></div>
           <div className="flex-1">
             <p className="text-label-lg text-ink">Your tasks come from what was said in meetings</p>
-            <p className="text-body-sm text-ink-2 mt-0.5">After each meeting, AI agents turn spoken commitments into tasks, with the exact words they came from. Mark them done as you finish, or escalate if you’re blocked.</p>
+            <p className="text-body-sm text-ink-2 mt-0.5">After each meeting, the meeting agent turns spoken commitments into tasks, with the exact words they came from. Mark them done as you finish, or escalate if you’re blocked.</p>
           </div>
-          <button className="btn btn-ghost btn-sm" onClick={() => { setWelcomeDismissed(true); try { localStorage.setItem(`welcome_dismissed_${user.uid}`, '1') } catch { /* private mode */ } }}>
+          <button className="btn btn-ghost btn-sm" onClick={() => { setWelcomeDismissed(true); try { localStorage.setItem(`welcome_dismissed_${user?.uid}`, '1') } catch { /* private mode */ } }}>
             Got it <Icon name="close" size={16} />
           </button>
         </div>
@@ -271,7 +289,7 @@ export default function EmployeeDashboard() {
             <div className="min-w-0">
               <p className="eyebrow text-coral-deep">Personal execution console</p>
               <h1 className="text-headline-lg text-ink">{greeting()}, <span className="capitalize">{firstName}</span></h1>
-              <p className="text-body-sm text-ink-2">{ROLE_LABEL[userProfile?.role]} · {tasks.length} commitment{tasks.length === 1 ? '' : 's'} from meetings</p>
+              <p className="text-body-sm text-ink-2">{userProfile?.role && ROLE_LABEL[userProfile.role]} · {tasks.length} commitment{tasks.length === 1 ? '' : 's'} from meetings</p>
             </div>
           </div>
           <div className="tile flex items-center gap-4 px-5 py-4 shrink-0">
@@ -325,9 +343,9 @@ export default function EmployeeDashboard() {
       )}
 
       <div className="bento p-2 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-2">
-        <Segmented value={filter} onChange={setFilter} className="overflow-x-auto no-scrollbar" options={[
+        <Segmented<Filter> value={filter} onChange={setFilter} className="overflow-x-auto no-scrollbar" options={[
           { value: 'all', label: 'All commitments', count: tasks.length },
-          ...(awaiting.length ? [{ value: 'accept', label: 'To accept', count: awaiting.length }] : []),
+          ...(awaiting.length ? [{ value: 'accept' as const, label: 'To accept', count: awaiting.length }] : []),
           { value: 'pending', label: 'Pending', count: groups.pending.length },
           { value: 'done', label: 'Completed', count: groups.done.length },
           { value: 'overdue', label: 'Overdue', count: groups.overdue.length },
@@ -372,7 +390,7 @@ export default function EmployeeDashboard() {
                 <p className="text-label-lg text-ink leading-snug">{m.title}</p>
                 {m.duration_minutes ? <p className="text-[12px] text-ink-2 mt-1">{duration(m.duration_minutes, m.duration_estimated)}{m.source === 'extension' ? ' · Google Meet' : ''}</p> : null}
                 <div className="flex-1" />
-                {m.participant_names?.length > 0 && <div className="mt-3"><AvatarStack names={m.participant_names} max={4} size={26} /></div>}
+                {(m.participant_names?.length ?? 0) > 0 && <div className="mt-3"><AvatarStack names={m.participant_names} max={4} size={26} /></div>}
                 <div className="flex items-center justify-between mt-3">
                   {(() => {
                     const mine = myByMeeting[m.id]

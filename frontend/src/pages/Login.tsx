@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   createUserWithEmailAndPassword,
@@ -16,10 +17,17 @@ import { useAuth } from '../contexts/AuthContext'
 import { Icon, Logo, Segmented } from '../components/ui'
 import { useDocumentTitle } from '../lib/pageMeta'
 import Onboarding from '../components/Onboarding'
+import DemoButton from '../components/DemoButton'
+import type { PendingProfile, Role } from '../types'
 
-const ROLE_ROUTES = { pm: '/pm', manager: '/pm', employee: '/employee' }
+const ROLE_ROUTES: Record<Role, string> = { pm: '/pm', manager: '/pm', employee: '/employee' }
 
-function friendlyError(code) {
+// Firebase errors carry a string `code` such as 'auth/wrong-password'
+function errorCode(err: unknown): string | undefined {
+  return typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string' ? err.code : undefined
+}
+
+function friendlyError(code?: string) {
   switch (code) {
     case 'auth/user-not-found':
     case 'auth/wrong-password':
@@ -33,7 +41,7 @@ function friendlyError(code) {
 }
 
 // Two-column auth layout: the form on the left, what MeetingOS does on the right
-function AuthLayout({ children }) {
+function AuthLayout({ children }: { children: ReactNode }) {
   useDocumentTitle('Sign in')
   return (
     <div className="min-h-screen bg-canvas grid lg:grid-cols-2">
@@ -50,12 +58,12 @@ function AuthLayout({ children }) {
           <div className="relative">
             <p className="eyebrow text-coral mb-4">AI meeting intelligence</p>
             <h2 className="text-headline-xl leading-tight">Turn meetings into<br />accountable execution.</h2>
-            <p className="text-body-lg text-ink-3 mt-4 max-w-md">Seven AI agents read every meeting and turn what people committed to into tasks, with the exact words they came from.</p>
+            <p className="text-body-lg text-ink-3 mt-4 max-w-md">An AI agent reads every meeting, checks your team and open tasks, and proposes tasks with the exact words they came from. You approve the plan before anything is saved.</p>
           </div>
           <div className="relative grid gap-3">
             {[
               ['mic', 'Capture', 'Join a Google Meet with the extension, or paste a transcript.'],
-              ['hub', '7 agents review it', 'Tasks, owners, deadlines, decisions and risks, audited for contradictions.'],
+              ['hub', 'An agent plans it', 'Tasks, owners, deadlines, decisions and risks, with a plan you approve first.'],
               ['insights', 'Track delivery', 'See who is on track and who needs a nudge, meeting after meeting.'],
             ].map(([icon, title, text]) => (
               <div key={title} className="flex gap-4 items-start rounded-card bg-white/6 p-4">
@@ -70,13 +78,13 @@ function AuthLayout({ children }) {
   )
 }
 
-function ErrorBox({ show, children }) {
+function ErrorBox({ show, children }: { show: boolean; children: ReactNode }) {
   if (!show) return null
   return <div className="rounded-2xl bg-overdue-bg text-overdue px-4 py-3 text-body-sm flex gap-2"><Icon name="error" size={18} className="shrink-0" /><div>{children}</div></div>
 }
 
 // ─── Verify Email Screen ──────────────────────────────────────────────────────
-function VerifyEmailScreen({ email, onBack }) {
+function VerifyEmailScreen({ email, onBack }: { email: string; onBack: () => void }) {
   return (
     <AuthLayout>
       <div className="bento p-8 text-center">
@@ -107,14 +115,17 @@ export default function Login() {
 
   const [verifyEmail,     setVerifyEmail]     = useState('')
   // The bare profile of someone who must onboard (dev preview mode can open the wizard directly)
-  const [needsCompany,    setNeedsCompany]    = useState(() =>
+  const [needsCompany,    setNeedsCompany]    = useState<PendingProfile | null>(() =>
     import.meta.env.DEV && localStorage.getItem('meetingos_mock') === 'onboarding' ? { name: 'Nina Newton', email: 'nina@globex.io' } : null)
 
-  function redirectOrSetupCompany(profile) {
-    if (!profile.companyId || !ROLE_ROUTES[profile.role]) {
+  function redirectOrSetupCompany(profile: PendingProfile | null) {
+    // refreshProfile() resolves null when the profile document is missing; the old code threw here too
+    if (!profile) throw new TypeError('No profile to route')
+    const route = profile.role && ROLE_ROUTES[profile.role]
+    if (!profile.companyId || !route) {
       setNeedsCompany(profile)
     } else {
-      navigate(ROLE_ROUTES[profile.role], { replace: true })
+      navigate(route, { replace: true })
     }
   }
 
@@ -129,7 +140,7 @@ export default function Login() {
   }, [])
 
   // ── Email Sign Up ────────────────────────────────────────────────────────────
-  async function handleSignUp(e) {
+  async function handleSignUp(e: FormEvent) {
     e.preventDefault()
     setError('')
     if (!name.trim())             return setError('Please enter your full name.')
@@ -143,14 +154,14 @@ export default function Login() {
       await signOut(auth)
       setVerifyEmail(email)
     } catch (err) {
-      setError(friendlyError(err.code))
+      setError(friendlyError(errorCode(err)))
     } finally {
       setLoading(false)
     }
   }
 
   // ── Email Sign In ────────────────────────────────────────────────────────────
-  async function handleSignIn(e) {
+  async function handleSignIn(e: FormEvent) {
     e.preventDefault()
     setError('')
     setLoading(true)
@@ -169,7 +180,7 @@ export default function Login() {
       }
       redirectOrSetupCompany(await refreshProfile())
     } catch (err) {
-      setError(friendlyError(err.code))
+      setError(friendlyError(errorCode(err)))
     } finally {
       setLoading(false)
     }
@@ -196,14 +207,14 @@ export default function Login() {
       if (!snap.exists()) {
         // First Google sign-in: create a bare profile; role comes from creating/joining a company
         await setDoc(doc(firestore, 'users', cred.user.uid), {
-          name:  cred.user.displayName || cred.user.email.split('@')[0],
+          name:  cred.user.displayName || (cred.user.email ?? '').split('@')[0],
           email: cred.user.email,
           createdAt: serverTimestamp(),
         })
       }
       redirectOrSetupCompany(await refreshProfile())
     } catch (err) {
-      if (err.code !== 'auth/popup-closed-by-user') setError(friendlyError(err.code))
+      if (errorCode(err) !== 'auth/popup-closed-by-user') setError(friendlyError(errorCode(err)))
     } finally {
       setLoading(false)
     }
@@ -236,7 +247,7 @@ export default function Login() {
         email={needsCompany.email || auth.currentUser?.email || ''}
         onDone={async () => {
           const profile = await refreshProfile()
-          navigate(ROLE_ROUTES[profile?.role] || '/login', { replace: true })
+          navigate((profile?.role && ROLE_ROUTES[profile.role]) || '/login', { replace: true })
         }}
       />
     )
@@ -310,6 +321,7 @@ export default function Login() {
           </svg>
           {signup ? 'Sign up with Google' : 'Sign in with Google'}
         </button>
+        <DemoButton className="mt-3" fullWidth />
       </div>
     </AuthLayout>
   )

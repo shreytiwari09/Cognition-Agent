@@ -1,13 +1,15 @@
 import { useNavigate } from 'react-router-dom'
 import ChromeExtensionsLink from '../components/ChromeExtensionsLink'
+import DemoButton from '../components/DemoButton'
 import { Avatar, Chip, Icon, Logo, ProgressBar } from '../components/ui'
 import { useDocumentTitle } from '../lib/pageMeta'
+import type { Tone } from '../types'
 
 const EXTENSION_DOWNLOAD_URL = import.meta.env.VITE_EXTENSION_ZIP_URL || '/meetingos-extension.zip'
 
 const STEPS = [
   { icon: 'mic', title: 'Capture the meeting', text: 'Join a Google Meet with the Chrome extension, or paste any transcript. Speaker names come along.' },
-  { icon: 'hub', title: '7 AI agents review it', text: 'Tasks, owners, deadlines, decisions and risks, each backed by a quote, then audited for contradictions.' },
+  { icon: 'hub', title: 'An AI agent works through it', text: 'It looks up your people, terms and open tasks, then plans tasks, owners and deadlines, each backed by a quote. Nothing is saved until you approve the plan.' },
   { icon: 'insights', title: 'Track what gets done', text: 'Managers approve the AI’s tasks and see who is on track, meeting after meeting.' },
 ]
 
@@ -18,7 +20,7 @@ const FEATURES = [
   { icon: 'account_tree', title: 'Built for teams', text: 'Owners, managers and their teams. Everyone sees exactly what they should: no more, no less.' },
 ]
 
-const ROLES = [
+const ROLES: { role: string; icon: string; tone: Tone; steps: string[] }[] = [
   { role: 'Owner', icon: 'apartment', tone: 'coral', steps: ['Register your company.', 'Invite your managers with an invite code.', 'Upload meetings or capture them with the extension.', 'Approve AI tasks and watch delivery across teams.'] },
   { role: 'Manager', icon: 'supervisor_account', tone: 'done', steps: ['Join with the manager code from your owner.', 'Invite your team with your own team code.', 'Approve the AI’s tasks for your team.', 'Spot who is falling behind on the Team page.'] },
   { role: 'Employee', icon: 'badge', tone: 'outline', steps: ['Join with your manager’s invite code.', 'See your tasks, each with the words that created it.', 'Mark tasks done as you go.', 'Escalate to your manager if you’re blocked.'] },
@@ -68,7 +70,7 @@ function HeroPreview() {
 export default function LandingPage() {
   const navigate = useNavigate()
   useDocumentTitle('Turn meetings into accountable execution')
-  const scrollTo = id => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
+  const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
 
   return (
     <div className="min-h-screen bg-canvas">
@@ -89,7 +91,7 @@ export default function LandingPage() {
 
       <section className="max-w-6xl mx-auto px-5 pt-16 pb-20 grid lg:grid-cols-2 gap-14 items-center">
         <div>
-          <Chip tone="coral" dot className="mb-5">7 AI agents · evidence-backed tasks</Chip>
+          <Chip tone="coral" dot className="mb-5">Tool-using AI agent · you approve the plan</Chip>
           <h1 className="text-[40px] sm:text-headline-xl leading-[1.08] font-bold tracking-tight text-ink">
             Turn meetings into <span className="text-coral">accountable execution</span>.
           </h1>
@@ -97,9 +99,10 @@ export default function LandingPage() {
             MeetingOS listens to your Google Meet calls, turns what people committed to into tasks with owners and deadlines,
             and shows managers who is delivering. Every task comes with the exact words it came from.
           </p>
-          <div className="flex flex-wrap gap-3 mt-8">
+          <div className="flex flex-wrap items-start gap-3 mt-8">
             <button onClick={() => navigate('/login')} className="btn btn-primary">Register your company<Icon name="arrow_forward" size={18} /></button>
             <button onClick={() => scrollTo('how')} className="btn btn-outline">See how it works</button>
+            <DemoButton />
           </div>
           <p className="text-body-sm text-ink-3 mt-4">Have an invite code? <button onClick={() => navigate('/login')} className="text-coral-deep font-semibold hover:underline">Join your team</button></p>
         </div>
@@ -161,7 +164,7 @@ export default function LandingPage() {
           <div>
             <p className="eyebrow text-coral">Chrome extension</p>
             <h2 className="text-headline-lg mt-2">Hands-free Google Meet capture</h2>
-            <p className="text-body-lg text-ink-3 mt-3">Join a call and it turns captions on, captures who said what, and sends the meeting to your AI agents when you leave. A small badge in the call shows it’s recording.</p>
+            <p className="text-body-lg text-ink-3 mt-3">Join a call and it turns captions on, captures who said what, and sends the meeting to the meeting agent when you leave. A small badge in the call shows it’s recording.</p>
             <a href={EXTENSION_DOWNLOAD_URL} download className="btn btn-primary mt-7"><Icon name="download" size={18} />Download extension</a>
             <p className="text-body-sm text-ink-3 mt-3">Chrome, Edge, Brave and Arc. Owners and managers connect it from their account.</p>
           </div>
@@ -179,7 +182,7 @@ export default function LandingPage() {
       <section className="max-w-6xl mx-auto px-5 pt-8 pb-20">
         <div className="bento p-10 sm:p-14 text-center">
           <h2 className="text-headline-lg text-ink">Make your next meeting count</h2>
-          <p className="text-body-lg text-ink-2 mt-3 max-w-xl mx-auto">Register your company in under a minute, invite your managers, and let the agents take the notes.</p>
+          <p className="text-body-lg text-ink-2 mt-3 max-w-xl mx-auto">Register your company in under a minute, invite your managers, and let the agent take the notes.</p>
           <div className="flex flex-wrap justify-center gap-3 mt-7">
             <button onClick={() => navigate('/login')} className="btn btn-primary">Get started free<Icon name="arrow_forward" size={18} /></button>
             <button onClick={() => navigate('/login')} className="btn btn-outline">I have an invite code</button>

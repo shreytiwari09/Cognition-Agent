@@ -2,19 +2,24 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon, SectionHeader } from '../components/ui'
 import { API_URL, connectExtension, disconnectExtension, getExtensionStatus } from '../api'
+import { detailMessage } from '../lib/errors'
 import { useAuth } from '../contexts/AuthContext'
 import ChromeExtensionsLink from '../components/ChromeExtensionsLink'
+import type { ExtensionStatus } from '../types'
 
 const EXTENSION_ZIP_URL = import.meta.env.VITE_EXTENSION_ZIP_URL || '/meetingos-extension.zip'
 
 // Talks to the extension's bridge script through window.postMessage (same origin only)
-function post(type, extra = {}) {
+function post(type: string, extra: Record<string, unknown> = {}) {
   window.postMessage({ type, ...extra }, window.location.origin)
 }
 
-function waitFor(type, ms) {
-  return new Promise(resolve => {
-    const onMessage = e => {
+// What the extension's bridge script answers with
+interface ExtensionMessage { type: string; connected?: boolean }
+
+function waitFor(type: string, ms: number) {
+  return new Promise<ExtensionMessage | null>(resolve => {
+    const onMessage = (e: MessageEvent) => {
       if (e.source === window && e.origin === window.location.origin && e.data?.type === type) {
         window.removeEventListener('message', onMessage); clearTimeout(timer); resolve(e.data)
       }
@@ -27,9 +32,9 @@ function waitFor(type, ms) {
 export default function ConnectExtension() {
   const { userProfile } = useAuth()
   const navigate = useNavigate()
-  const [installed, setInstalled] = useState(null)        // null = checking
+  const [installed, setInstalled] = useState<boolean | null>(null)        // null = checking
   const [extensionConnected, setExtensionConnected] = useState(false)
-  const [serverStatus, setServerStatus] = useState(null)
+  const [serverStatus, setServerStatus] = useState<ExtensionStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
 
@@ -54,7 +59,7 @@ export default function ConnectExtension() {
       else setMessage('The extension did not respond. Reload this page and try again.')
       await check()
     } catch (err) {
-      setMessage(err.response?.data?.detail || 'Could not connect. Try again.')
+      setMessage(detailMessage(err, 'Could not connect. Try again.'))
     } finally {
       setBusy(false)
     }
@@ -78,7 +83,7 @@ export default function ConnectExtension() {
       <SectionHeader
         eyebrow={<><Icon name="extension" size={15} />Chrome extension</>}
         title="Capture Google Meet automatically"
-        subtitle="Once connected, the extension turns captions on when you join a Google Meet, captures who said what, and sends the meeting to your AI agents when you leave. No buttons to press."
+        subtitle="Once connected, the extension turns captions on when you join a Google Meet, captures who said what, and sends the meeting to the meeting agent when you leave. No buttons to press."
       />
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
@@ -135,7 +140,7 @@ export default function ConnectExtension() {
                 </div>
               </div>
               <div className="flex flex-wrap gap-2.5 mt-6">
-                <button onClick={() => navigate('/pm')} className="btn btn-primary">Go to meetings</button>
+                <button onClick={() => navigate('/meetings')} className="btn btn-primary">Go to meetings</button>
                 <button onClick={handleDisconnect} disabled={busy} className="btn btn-secondary">Disconnect</button>
               </div>
             </div>
@@ -158,7 +163,7 @@ export default function ConnectExtension() {
               {[
                 ['login', 'Join a Google Meet as usual.'],
                 ['closed_caption', 'Captions turn on and capture starts, with speaker names.'],
-                ['logout', 'Leave the call: it’s sent to the AI agents and you get a notification.'],
+                ['logout', 'Leave the call: it’s sent to the meeting agent and you get a notification.'],
               ].map(([icon, text]) => (
                 <div key={icon} className="flex gap-3 items-start">
                   <span className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center shrink-0"><Icon name={icon} size={17} /></span>

@@ -1,58 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import TaskCard from '../components/TaskCard'
+import AgentRunSection from '../components/agent/AgentRunSection'
+import { Markdown } from '../components/Minutes'
+import { parseSections } from '../lib/minutes'
 import { addMeetingTask, chatMeeting, getCompanyTeam, getMeeting, reassignTask, regenerateSummary, validateTask } from '../api'
+import { detailMessage, detailText } from '../lib/errors'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { AvatarStack, Chip, EmptyState, EvidenceQuote, Icon, Loading, Segmented } from '../components/ui'
 import { useDocumentTitle, usePageMeta } from '../lib/pageMeta'
-import { MEETING_STATUS, SEVERITY, dateTime, duration } from '../lib/format'
+import PipelineCard from '../components/PipelineCard'
+import Transcript from '../components/Transcript'
+import { MEETING_STATUS, SEVERITY, dateTime, duration, meetingWhen } from '../lib/format'
+import type { Audit, ChatTurn, MeetingDetailData, MeetingStatus, NewTaskInput, Risk, RiskSeverity, Task, TaskEdits, TeamMember, Tone } from '../types'
 
-// The 7 agents in pipeline order, matched against audit-trail entries
-const PIPELINE = [
-  { key: 'Meeting Extraction Specialist', label: 'Extract' },
-  { key: 'Task Assignment Specialist', label: 'Assign' },
-  { key: 'Task Validation Specialist', label: 'Validate' },
-  { key: 'Follow-up Coordinator', label: 'Follow-up' },
-  { key: 'Confidence Analyst', label: 'Confidence' },
-  { key: 'Audit & Compliance Reviewer', label: 'Audit' },
-  { key: 'Meeting Summary Specialist', label: 'Summary' },
-]
-const AGENT_COLORS = {
-  'Meeting Extraction Specialist': '#7c3aed', 'Task Assignment Specialist': '#1d4ed8', 'Task Validation Specialist': '#b45309',
-  'Follow-up Coordinator': '#c2410c', 'Confidence Analyst': '#15803d', 'Audit & Compliance Reviewer': '#dc2626',
+type Tab = 'tasks' | 'summary' | 'transcript' | 'logs'
+type TaskFilter = 'all' | 'review' | 'open' | 'done'
+
+// Statuses that show the live agent run panel at the top of the page
+const ACTIVE_STATUSES: MeetingStatus[] = ['processing', 'awaiting_approval', 'executing', 'failed', 'cancelled']
+// The agent is still working, or waiting for a person: there are no tasks to list yet
+const AGENT_BUSY: MeetingStatus[] = ['processing', 'awaiting_approval', 'executing']
+
+const AGENT_COLORS: Record<string, string> = {
+  'Input Guard': '#0f766e', 'Extraction Agent': '#7c3aed', 'Planning Agent': '#1d4ed8', 'Research Tools': '#0369a1',
+  'Scoring & Audit': '#15803d', 'Human Approval': '#b45309', 'Task Writer': '#c2410c', 'Learning Agent': '#4d7c0f',
   'Meeting Summary Specialist': '#be185d', System: '#a1a1aa',
 }
 
-function parseSections(mom) {
-  const sections = []
-  let current = null
-  for (const line of (mom || '').split('\n')) {
-    const h = line.match(/^##\s+(.+)/)
-    if (h) { current = { title: h[1].trim(), lines: [] }; sections.push(current) }
-    else if (current) current.lines.push(line)
-  }
-  return sections.length ? sections : [{ title: 'Meeting summary', lines: (mom || '').split('\n') }]
-}
-
-function Inline({ text }) {
-  // **bold** support for agent-written markdown
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith('**') && part.endsWith('**') ? <strong key={i} className="font-semibold text-ink">{part.slice(2, -2)}</strong> : part)
-}
-
-function Markdown({ lines }) {
-  return lines.map((raw, i) => {
-    const line = raw.trim()
-    if (!line) return null
-    const bullet = line.match(/^[-*•]\s+(.*)/)
-    if (bullet) return <li key={i} className="flex gap-2.5 text-body-md text-ink-2"><span className="w-1.5 h-1.5 rounded-full bg-coral mt-2 shrink-0" /><span><Inline text={bullet[1]} /></span></li>
-    return <p key={i} className="text-body-md text-ink-2 leading-relaxed"><Inline text={line} /></p>
-  })
-}
-
-function exportMarkdown(meeting) {
-  const lines = [`# ${meeting.title}`, '', `${dateTime(meeting.date)} · ${meeting.participants.map(p => p.name).join(', ')}`, '']
+function exportMarkdown(meeting: MeetingDetailData) {
+  const lines = [`# ${meeting.title}`, '', `${meetingWhen(meeting.date)} · ${meeting.participants.map(p => p.name).join(', ')}`, '']
   if (meeting.mom) lines.push(meeting.mom, '')
   if (meeting.tasks.length) {
     lines.push('## Tasks')
@@ -67,7 +46,7 @@ function exportMarkdown(meeting) {
   URL.revokeObjectURL(a.href)
 }
 
-function EfficiencyCard({ tasks }) {
+function EfficiencyCard({ tasks }: { tasks: Task[] }) {
   const score = tasks.length ? Math.round(tasks.reduce((s, t) => s + (t.confidence || 0), 0) / tasks.length) : 0
   const actionable = tasks.filter(t => t.owner_uid && t.deadline_date).length
   const flagged = tasks.filter(t => t.needs_review && t.validated === 'pending').length
@@ -97,59 +76,16 @@ function EfficiencyCard({ tasks }) {
   )
 }
 
-function PipelineCard({ meeting }) {
-  const ran = new Set(meeting.logs.map(l => l.agent))
-  const findings = (meeting.audit?.findings || []).filter(f => f.severity !== 'info').length
-  const metrics = [
-    { label: 'Tasks', value: meeting.tasks.length, sub: `${meeting.tasks.filter(t => t.validated === 'approved').length} approved` },
-    { label: 'Decisions', value: meeting.decisions.length, sub: 'with quotes' },
-    { label: 'Risks', value: meeting.risks.length, sub: 'raised' },
-    { label: 'Audit', value: findings, sub: findings ? 'findings' : 'all clear', tone: findings ? 'text-coral-deep' : 'text-done' },
-  ]
-  return (
-    <div className="bento p-6">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-coral-wash text-coral flex items-center justify-center"><Icon name="hub" /></div>
-          <div>
-            <p className="text-headline-sm text-ink">Agent pipeline</p>
-            <p className="text-body-sm text-ink-2">7 AI agents in two crews processed this transcript.</p>
-          </div>
-        </div>
-        {meeting.audit && (
-          <Chip tone={meeting.audit.passed ? 'done' : 'pending'} dot>{meeting.audit.passed ? 'Audit passed' : 'Audit flagged items'}</Chip>
-        )}
-      </div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
-        {metrics.map(m => (
-          <div key={m.label} className="tile px-4 py-3">
-            <p className="eyebrow text-ink-3">{m.label}</p>
-            <p className={`text-headline-md mt-1 ${m.tone || 'text-ink'}`}>{m.value}</p>
-            <p className="text-[12px] text-ink-2">{m.sub}</p>
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5 mt-4">
-        <span className="text-label-md text-ink-2 mr-1">Pipeline:</span>
-        {PIPELINE.map((p, i) => {
-          const done = ran.has(p.key)
-          const running = !done && meeting.status === 'processing' && (i === 0 || ran.has(PIPELINE[i - 1].key))
-          return (
-            <span key={p.key} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-              done ? 'bg-forest-soft text-forest' : running ? 'bg-coral-soft text-coral-deep' : 'bg-surface-container text-ink-3'}`}>
-              {done ? <Icon name="check" size={12} /> : running ? <Icon name="progress_activity" size={12} className="anim-spin" /> : null}
-              {i + 1}. {p.label}
-            </span>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
 
-const RISK_SEVERITY = { high: { label: 'High', tone: 'overdue' }, medium: { label: 'Medium', tone: 'pending' }, low: { label: 'Low', tone: 'info' } }
+const RISK_SEVERITY: Record<RiskSeverity, { label: string; tone: Tone }> = { high: { label: 'High', tone: 'overdue' }, medium: { label: 'Medium', tone: 'pending' }, low: { label: 'Low', tone: 'info' } }
 
-function InsightList({ title, icon, items, tone, empty }) {
+function InsightList({ title, icon, items, tone, empty }: {
+  title: string
+  icon: string
+  items: Risk[]
+  tone?: 'risk'
+  empty: string
+}) {
   const color = tone === 'risk' ? 'bg-overdue-bg text-overdue' : 'bg-forest-soft text-forest'
   return (
     <div className="bento p-6">
@@ -181,7 +117,7 @@ function InsightList({ title, icon, items, tone, empty }) {
   )
 }
 
-function AuditCard({ audit }) {
+function AuditCard({ audit }: { audit?: Audit | null }) {
   if (!audit) return null
   const findings = audit.findings || []
   return (
@@ -214,12 +150,17 @@ function AuditCard({ audit }) {
   )
 }
 
-function AddTaskForm({ meetingId, teamMembers, onAdded, onCancel }) {
+function AddTaskForm({ meetingId, teamMembers, onAdded, onCancel }: {
+  meetingId: string
+  teamMembers: TeamMember[]
+  onAdded: () => void
+  onCancel: () => void
+}) {
   const { toast } = useToast()
-  const [form, setForm] = useState({ title: '', description: '', assignee: '', deadline: '', evidence_quote: '' })
+  const [form, setForm] = useState<NewTaskInput>({ title: '', description: '', assignee: '', deadline: '', evidence_quote: '' })
   const [busy, setBusy] = useState(false)
-  const set = key => e => setForm({ ...form, [key]: e.target.value })
-  async function submit(e) {
+  const set = (key: keyof NewTaskInput) => (e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm({ ...form, [key]: e.target.value })
+  async function submit(e: FormEvent) {
     e.preventDefault()
     if (form.title.trim().length < 3) return toast('Give the task a short title.', 'warning')
     if (!form.assignee) return toast('Choose who should do it.', 'warning')
@@ -229,7 +170,7 @@ function AddTaskForm({ meetingId, teamMembers, onAdded, onCancel }) {
       toast('Task added. The assignee will be asked to accept it.', 'success')
       onAdded()
     } catch (err) {
-      toast(err.response?.data?.detail?.toString() || 'Could not add the task', 'error')
+      toast(detailText(err) || 'Could not add the task', 'error')
     } finally {
       setBusy(false)
     }
@@ -273,7 +214,12 @@ function AddTaskForm({ meetingId, teamMembers, onAdded, onCancel }) {
   )
 }
 
-function SummaryTab({ meeting, canReview, onRegenerate, regenerating }) {
+function SummaryTab({ meeting, canReview, onRegenerate, regenerating }: {
+  meeting: MeetingDetailData
+  canReview: boolean
+  onRegenerate: () => void
+  regenerating: boolean
+}) {
   const { toast } = useToast()
   const structured = meeting.mom && meeting.mom.includes('## ')
   if (!structured) {
@@ -291,7 +237,7 @@ function SummaryTab({ meeting, canReview, onRegenerate, regenerating }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end gap-2">
-        <button className="btn btn-secondary btn-sm" onClick={() => { navigator.clipboard.writeText(meeting.mom); toast('Minutes copied', 'success') }}><Icon name="content_copy" size={16} />Copy</button>
+        <button className="btn btn-secondary btn-sm" onClick={() => { navigator.clipboard.writeText(meeting.mom ?? ''); toast('Minutes copied', 'success') }}><Icon name="content_copy" size={16} />Copy</button>
         <button className="btn btn-secondary btn-sm" onClick={() => exportMarkdown(meeting)}><Icon name="download" size={16} />Export .md</button>
         {canReview && <button disabled={regenerating} className="btn btn-secondary btn-sm" onClick={onRegenerate}><Icon name="refresh" size={16} />{regenerating ? 'Rewriting…' : 'Regenerate'}</button>}
       </div>
@@ -305,27 +251,29 @@ function SummaryTab({ meeting, canReview, onRegenerate, regenerating }) {
   )
 }
 
-function ChatPanel({ meetingId, onClose, autoFocus }) {
+export function ChatPanel({ meetingId, onClose, autoFocus }: { meetingId: string; onClose?: () => void; autoFocus?: boolean }) {
   // onClose closes the panel (desktop column or mobile drawer)
-  const [messages, setMessages] = useState([{ role: 'ai', content: 'Ask me anything about this meeting. I only answer from the transcript.' }])
+  // `skip` marks what is shown but never sent back as history: the greeting, and a failed question with its error
+  const [messages, setMessages] = useState<(ChatTurn & { skip?: boolean })[]>([{ role: 'ai', content: 'Ask me anything about this meeting. I only answer from the transcript.', skip: true }])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
-  const endRef = useRef(null)
+  const endRef = useRef<HTMLDivElement>(null)
   const SUGGESTIONS = ['What did everyone commit to?', 'Were there any objections?', 'Which deadlines were mentioned?']
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [messages])
 
-  async function send(text) {
+  async function send(text?: string) {
     const q = (text ?? input).trim()
     if (!q || loading) return
+    const history = messages.filter(m => !m.skip).slice(-6).map(({ role, content }) => ({ role, content }))
     setMessages(prev => [...prev, { role: 'user', content: q }])
     setInput('')
     setLoading(true)
     try {
-      const res = await chatMeeting(meetingId, { message: q })
+      const res = await chatMeeting(meetingId, { message: q, history })
       setMessages(prev => [...prev, { role: 'ai', content: res.data.response }])
     } catch {
-      setMessages(prev => [...prev, { role: 'ai', content: 'Sorry, I could not answer that. Please try again.' }])
+      setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], skip: true }, { role: 'ai', content: 'Sorry, I could not answer that. Please try again.', skip: true }])
     } finally {
       setLoading(false)
     }
@@ -368,7 +316,7 @@ function ChatPanel({ meetingId, onClose, autoFocus }) {
   )
 }
 
-function SynopsisCard({ meeting, onSummary, reviewer }) {
+function SynopsisCard({ meeting, onSummary, reviewer }: { meeting: MeetingDetailData; onSummary: () => void; reviewer: boolean }) {
   const text = meeting.validation_summary || meeting.audit?.summary
   if (!text && !meeting.mom) return null
   return (
@@ -389,15 +337,15 @@ function SynopsisCard({ meeting, onSummary, reviewer }) {
 }
 
 export default function MeetingDetail() {
-  const { id } = useParams()
+  const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { toast } = useToast()
   const { userProfile } = useAuth()
   const isStaff = userProfile?.role !== 'employee'
-  const [meeting, setMeeting] = useState(null)
-  const [teamMembers, setTeamMembers] = useState([])
-  const [tab, setTab] = useState('tasks')
-  const [taskFilter, setTaskFilter] = useState('all')
+  const [meeting, setMeeting] = useState<MeetingDetailData | null>(null)
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([])
+  const [tab, setTab] = useState<Tab>('tasks')
+  const [taskFilter, setTaskFilter] = useState<TaskFilter>('all')
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [regenerating, setRegenerating] = useState(false)
@@ -409,13 +357,13 @@ export default function MeetingDetail() {
   useEffect(() => { setCrumb(meeting?.title || null); return () => setCrumb(null) }, [meeting?.title, setCrumb])
   useEffect(() => {
     if (!chatDrawer) return
-    const onKey = e => { if (e.key === 'Escape') setChatDrawer(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setChatDrawer(false) }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [chatDrawer])
 
   // Back returns to wherever you came from inside the app, or your dashboard on a direct visit
-  const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate(isStaff ? '/pm' : '/employee'))
+  const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate(isStaff ? '/meetings' : '/employee'))
 
   useEffect(() => {
     fetchMeeting()
@@ -423,7 +371,7 @@ export default function MeetingDetail() {
   }, [id, isStaff])
 
   useEffect(() => {
-    if (meeting?.status !== 'processing') return
+    if (meeting?.status !== 'processing' && meeting?.status !== 'awaiting_approval' && meeting?.status !== 'executing') return
     const t = setInterval(fetchMeeting, 6000)
     return () => clearInterval(t)
   }, [meeting?.status])
@@ -440,24 +388,24 @@ export default function MeetingDetail() {
     }
   }
 
-  async function handleValidate(taskId, decision, edits = {}) {
+  async function handleValidate(taskId: string, decision: 'approved' | 'rejected', edits: TaskEdits = {}) {
     try {
       await validateTask(taskId, { validated: decision, ...edits })
       toast(edits.edited_assigned_to ? `Task reassigned to ${edits.edited_assigned_to}` : `Task ${decision}`, decision === 'approved' ? 'success' : 'warning')
       fetchMeeting()
     } catch (err) {
-      toast(err.response?.data?.detail || 'Could not update the task', 'error')
+      toast(detailMessage(err, 'Could not update the task'), 'error')
     }
   }
 
-  async function handleReassign(taskId, uid) {
+  async function handleReassign(taskId: string, uid: string) {
     try {
       await reassignTask(taskId, uid)
       const who = teamMembers.find(m => m.uid === uid)?.name || 'them'
       toast(`Reassigned to ${who}. They'll be asked to accept it.`, 'success')
       fetchMeeting()
     } catch (err) {
-      toast(err.response?.data?.detail || 'Could not reassign the task', 'error')
+      toast(detailMessage(err, 'Could not reassign the task'), 'error')
     }
   }
 
@@ -500,10 +448,10 @@ export default function MeetingDetail() {
   const canReview = isStaff && meeting.view === 'full'
   const st = MEETING_STATUS[meeting.status] || { label: meeting.status, tone: 'info' }
   const reviewCount = meeting.tasks.filter(t => t.needs_review && t.validated === 'pending').length
-  const tabs = [
+  const tabs: { value: Tab; label: string; count?: number }[] = [
     { value: 'tasks', label: 'Tasks', count: meeting.tasks.length },
     { value: 'summary', label: 'Summary' },
-    ...(canReview ? [{ value: 'transcript', label: 'Transcript' }, { value: 'logs', label: 'Agent logs', count: meeting.logs.length }] : []),
+    ...(canReview ? [{ value: 'transcript' as const, label: 'Transcript' }, { value: 'logs' as const, label: 'Agent logs', count: meeting.logs.length }] : []),
   ]
 
   return (
@@ -515,7 +463,7 @@ export default function MeetingDetail() {
             <button onClick={goBack} className="btn btn-outline btn-sm"><Icon name="arrow_back" size={16} />Back</button>
             {meeting.department && <Chip tone="outline">{meeting.department}</Chip>}
             <Chip tone={st.tone} dot pulse={st.pulse}>{st.label}</Chip>
-            <span className="text-body-sm text-ink-2 flex items-center gap-1"><Icon name="schedule" size={15} />{dateTime(meeting.date)}{meeting.duration_minutes ? ` · ${duration(meeting.duration_minutes, meeting.duration_estimated)}` : ''}</span>
+            <span className="text-body-sm text-ink-2 flex items-center gap-1"><Icon name="schedule" size={15} />{meetingWhen(meeting.date)}{meeting.duration_minutes ? ` · ${duration(meeting.duration_minutes, meeting.duration_estimated)}` : ''}</span>
             {!canReview && <Chip tone="info"><Icon name="visibility" size={12} />Participant view</Chip>}
           </div>
           <h1 className="text-headline-lg text-ink">{meeting.title}</h1>
@@ -534,16 +482,25 @@ export default function MeetingDetail() {
         </div>
       </div>
 
-      {meeting.status === 'processing' && (
+      {!canReview && meeting.status === 'processing' && (
         <div className="rounded-bento bg-coral-wash p-5 mb-6 flex items-center gap-4">
           <Icon name="progress_activity" className="text-coral anim-spin" size={26} />
           <div>
-            <p className="text-label-lg text-ink">The agents are working on this meeting</p>
+            <p className="text-label-lg text-ink">The agent is working on this meeting</p>
             <p className="text-body-sm text-ink-2">Tasks, decisions and minutes appear here automatically in a couple of minutes.</p>
           </div>
         </div>
       )}
-      {meeting.status === 'failed' && (
+      {!canReview && (meeting.status === 'awaiting_approval' || meeting.status === 'executing') && (
+        <div className="rounded-bento bg-coral-wash p-5 mb-6 flex items-center gap-4">
+          <Icon name="hourglass_top" className="text-coral" size={26} />
+          <div>
+            <p className="text-label-lg text-ink">The agent is still preparing this meeting</p>
+            <p className="text-body-sm text-ink-2">Your tasks appear here once a reviewer has approved the plan.</p>
+          </div>
+        </div>
+      )}
+      {!canReview && meeting.status === 'failed' && (
         <div className="rounded-bento bg-overdue-bg p-5 mb-6 flex items-center gap-4">
           <Icon name="error" className="text-overdue" size={26} />
           <div>
@@ -553,9 +510,18 @@ export default function MeetingDetail() {
         </div>
       )}
 
+      {/* Live agent run (steps, Stop / Retry, approval cards). Members never see it. */}
+      {canReview && ACTIVE_STATUSES.includes(meeting.status) && (
+        <div className="mb-6"><AgentRunSection key={id} meetingId={id} meetingStatus={meeting.status} teamMembers={teamMembers} onReload={fetchMeeting} /></div>
+      )}
+
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         <div className="xl:col-span-8 flex flex-col gap-6 min-w-0">
-          {canReview && meeting.status !== 'processing' && (
+          {canReview && meeting.status === 'completed' && meeting.run && (
+            <AgentRunSection key={id} meetingId={id} meetingStatus={meeting.status} teamMembers={teamMembers} onReload={fetchMeeting} />
+          )}
+
+          {canReview && !AGENT_BUSY.includes(meeting.status) && (
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
               <div className="lg:col-span-2"><EfficiencyCard tasks={meeting.tasks} /></div>
               <div className="lg:col-span-3"><PipelineCard meeting={meeting} /></div>
@@ -579,12 +545,12 @@ export default function MeetingDetail() {
             <Segmented value={tab} onChange={setTab} options={tabs} className="overflow-x-auto no-scrollbar" />
             {tab === 'tasks' && (meeting.tasks.length > 0 || canReview) && (
               <div className="flex items-center gap-2 flex-wrap">
-              {meeting.tasks.length > 0 && <Segmented value={taskFilter} onChange={setTaskFilter} options={[
+              {meeting.tasks.length > 0 && <Segmented<TaskFilter> value={taskFilter} onChange={setTaskFilter} options={[
                 { value: 'all', label: 'All' },
-                ...(canReview ? [{ value: 'review', label: 'To review', count: reviewCount }] : []),
+                ...(canReview ? [{ value: 'review' as const, label: 'To review', count: reviewCount }] : []),
                 { value: 'open', label: 'Open' }, { value: 'done', label: 'Done' },
               ]} />}
-              {canReview && meeting.status !== 'processing' && !adding && (
+              {canReview && !AGENT_BUSY.includes(meeting.status) && !adding && (
                 <button onClick={() => setAdding(true)} className="btn btn-primary btn-sm"><Icon name="add" size={16} />Add task</button>
               )}
               </div>
@@ -595,7 +561,7 @@ export default function MeetingDetail() {
             <>
               {adding && <AddTaskForm meetingId={id} teamMembers={teamMembers} onCancel={() => setAdding(false)} onAdded={() => { setAdding(false); fetchMeeting() }} />}
               {meeting.tasks.length === 0 ? (
-                meeting.status !== 'processing' && <EmptyState icon="checklist" title={canReview ? 'No tasks were extracted' : 'You have no tasks from this meeting'}
+                !AGENT_BUSY.includes(meeting.status) && <EmptyState icon="checklist" title={canReview ? 'No tasks were extracted' : 'You have no tasks from this meeting'}
                                                        text={canReview ? 'Nobody committed to anything specific, or the transcript was too short.' : undefined} />
               ) : tasks.length === 0 ? (
                 <EmptyState icon="filter_alt_off" title="No tasks in this view" action={<button className="btn btn-secondary" onClick={() => setTaskFilter('all')}>Show all</button>} />
@@ -628,16 +594,7 @@ export default function MeetingDetail() {
           {tab === 'transcript' && canReview && (
             <div className="bento p-6">
               <p className="eyebrow text-ink-2 mb-4">Original transcript</p>
-              <div className="flex flex-col gap-2.5 max-h-[70vh] overflow-y-auto">
-                {(meeting.transcript || '').split('\n').filter(Boolean).map((line, i) => {
-                  const m = line.match(/^([^:]{1,40}):\s*(.*)$/)
-                  return (
-                    <p key={i} className="text-body-md text-ink-2 leading-relaxed">
-                      {m ? <><span className="font-semibold text-ink">{m[1]}</span>: {m[2]}</> : line}
-                    </p>
-                  )
-                })}
-              </div>
+              <Transcript text={meeting.transcript || ''} />
             </div>
           )}
 

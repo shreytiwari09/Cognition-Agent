@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ToastProvider } from './contexts/ToastContext'
@@ -7,6 +8,10 @@ import PMDashboard       from './pages/PMDashboard'
 import EmployeeDashboard from './pages/EmployeeDashboard'
 import ManagerDashboard  from './pages/ManagerDashboard'
 import MeetingDetail     from './pages/MeetingDetail'
+import KnowledgePage     from './pages/KnowledgePage'
+import MeetingsPage      from './pages/MeetingsPage'
+import CalendarPage      from './pages/CalendarPage'
+import TeamWorkPage      from './pages/TeamWorkPage'
 
 import ConnectExtension  from './pages/ConnectExtension'
 import AppShell          from './components/AppShell'
@@ -14,10 +19,11 @@ import ErrorBoundary     from './components/ErrorBoundary'
 import ScrollToTop       from './components/ScrollToTop'
 import { PageMetaProvider } from './lib/pageMeta'
 import NotFound          from './pages/NotFound'
+import type { Role } from './types'
 
-const ROLE_HOME = { pm: '/pm', manager: '/pm', employee: '/employee' }
+const ROLE_HOME: Record<Role, string> = { pm: '/pm', manager: '/pm', employee: '/employee' }
 
-function ProtectedRoute({ children, allow }) {
+function ProtectedRoute({ children, allow }: { children: ReactNode; allow?: Role[] }) {
   const { user, userProfile, loading } = useAuth()
   if (loading) return null
   if (!user || !userProfile) return <Navigate to="/login" replace />
@@ -33,9 +39,13 @@ function AppRoutes() {
       <Route path="/"            element={<LandingPage />} />
       <Route path="/login"       element={<Login />} />
       <Route path="/pm"          element={<ProtectedRoute allow={['pm', 'manager']}><PMDashboard /></ProtectedRoute>} />
+      <Route path="/meetings"    element={<ProtectedRoute allow={['pm', 'manager']}><MeetingsPage /></ProtectedRoute>} />
+      <Route path="/calendar"    element={<ProtectedRoute allow={['pm', 'manager']}><CalendarPage /></ProtectedRoute>} />
+      <Route path="/team"        element={<ProtectedRoute allow={['pm', 'manager']}><TeamWorkPage /></ProtectedRoute>} />
       <Route path="/employee"    element={<ProtectedRoute><EmployeeDashboard /></ProtectedRoute>} />
       <Route path="/manager"     element={<ProtectedRoute allow={['manager', 'pm']}><ManagerDashboard /></ProtectedRoute>} />
       <Route path="/meeting/:id" element={<ProtectedRoute><MeetingDetail /></ProtectedRoute>} />
+      <Route path="/knowledge"   element={<ProtectedRoute><KnowledgePage /></ProtectedRoute>} />
       <Route path="/connect-extension" element={<ProtectedRoute allow={['pm', 'manager']}><ConnectExtension /></ProtectedRoute>} />
       <Route path="*"            element={<NotFound />} />
     </Routes>

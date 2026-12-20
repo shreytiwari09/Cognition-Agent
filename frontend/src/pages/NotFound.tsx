@@ -2,14 +2,15 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useDocumentTitle } from '../lib/pageMeta'
 import { Icon, Logo } from '../components/ui'
+import type { Role } from '../types'
 
-const HOME = { pm: '/pm', manager: '/pm', employee: '/employee' }
+const HOME: Record<Role, string> = { pm: '/pm', manager: '/pm', employee: '/employee' }
 
 export default function NotFound() {
   const navigate = useNavigate()
   const { userProfile } = useAuth()
   useDocumentTitle('Page not found')
-  const home = (userProfile?.companyId && HOME[userProfile.role]) || '/'
+  const home = (userProfile?.companyId && userProfile.role && HOME[userProfile.role]) || '/'
   return (
     <div className="min-h-screen bg-canvas flex flex-col">
       <header className="px-6 h-16 flex items-center"><a href="/"><Logo /></a></header>

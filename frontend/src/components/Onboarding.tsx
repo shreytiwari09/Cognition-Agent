@@ -1,10 +1,15 @@
 import { Fragment, useState } from 'react'
+import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import { createCompany, joinCompany, previewInvite } from '../api'
 import { Icon, Logo } from './ui'
 import { DEPARTMENTS, ROLE_LABEL } from '../lib/format'
 import { useDocumentTitle } from '../lib/pageMeta'
+import { detailMessage, httpStatus } from '../lib/errors'
+import type { CreateCompanyInput, InvitePreview, Role } from '../types'
 
-const PATHS = [
+type PathId = 'owner' | 'manager' | 'employee'
+
+const PATHS: { id: PathId; icon: string; title: string; text: string; badge: string }[] = [
   { id: 'owner', icon: 'apartment', title: 'Register a new company', text: 'You’re the owner. Set up your company, then invite your managers.', badge: 'Owner' },
   { id: 'manager', icon: 'supervisor_account', title: 'Join as a manager / PM', text: 'You lead a team. Your owner gave you a manager invite code.', badge: 'Invite code' },
   { id: 'employee', icon: 'badge', title: 'Join as an employee', text: 'You’re part of a team. Your manager gave you a team invite code.', badge: 'Invite code' },
@@ -13,7 +18,9 @@ const INDUSTRIES = ['Software & IT', 'Finance', 'Healthcare', 'Education', 'E-co
 const SIZES = ['1-10', '11-50', '51-200', '201-1000', '1000+']
 const COUNTRIES = ['India', 'United States', 'United Kingdom', 'Canada', 'Germany', 'Australia', 'Singapore', 'United Arab Emirates', 'France', 'Netherlands']
 
-function Field({ label, hint, error, optional, children }) {
+function Field({ label, hint, error, optional, children }: {
+  label: string; hint?: string; error?: string; optional?: boolean; children: ReactNode
+}) {
   return (
     <label className="flex flex-col gap-1.5">
       <span className="eyebrow text-ink-2">{label}{optional && <span className="normal-case tracking-normal font-medium text-ink-3"> · optional</span>}</span>
@@ -23,7 +30,7 @@ function Field({ label, hint, error, optional, children }) {
   )
 }
 
-function Stepper({ steps, current }) {
+function Stepper({ steps, current }: { steps: string[]; current: number }) {
   return (
     <ol className="flex items-center gap-2 mb-8 overflow-x-auto no-scrollbar">
       {steps.map((label, i) => (
@@ -40,36 +47,43 @@ function Stepper({ steps, current }) {
   )
 }
 
-function ErrorNote({ children }) {
+function ErrorNote({ children }: { children?: ReactNode }) {
   if (!children) return null
   return <div className="rounded-2xl bg-overdue-bg text-overdue px-4 py-3 text-body-sm flex gap-2"><Icon name="error" size={18} className="shrink-0" />{children}</div>
 }
 
-const apiError = (err, fallback) => {
-  const d = err.response?.data?.detail
-  if (err.response?.status === 429) return 'Too many attempts. Wait a minute and try again.'
-  return typeof d === 'string' ? d : fallback
+const apiError = (err: unknown, fallback: string) => {
+  if (httpStatus(err) === 429) return 'Too many attempts. Wait a minute and try again.'
+  return detailMessage(err, fallback)
 }
+
+type PersonForm = { full_name: string; job_title: string; phone: string; department: string }
+type CompanyForm = Pick<CreateCompanyInput, 'name' | 'industry' | 'size' | 'country' | 'website'>
+type FieldEvent = ChangeEvent<HTMLInputElement | HTMLSelectElement>
 
 // Onboarding after sign-up: register a company (owner) or join one with an invite code (manager / employee).
 // The invite code, not the chosen path, decides the role: a mismatch is shown before joining.
-export default function Onboarding({ defaultName = '', email = '', onDone }) {
+export default function Onboarding({ defaultName = '', email = '', onDone }: {
+  defaultName?: string
+  email?: string
+  onDone: () => void | Promise<void>
+}) {
   useDocumentTitle('Set up your account')
-  const [path, setPath] = useState(null)
+  const [path, setPath] = useState<PathId | null>(null)
   const [step, setStep] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [errors, setErrors] = useState({})
-  const [person, setPerson] = useState({ full_name: defaultName, job_title: '', phone: '', department: '' })
-  const [company, setCompany] = useState({ name: '', industry: '', size: '', country: '', website: '' })
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [person, setPerson] = useState<PersonForm>({ full_name: defaultName, job_title: '', phone: '', department: '' })
+  const [company, setCompany] = useState<CompanyForm>({ name: '', industry: '', size: '', country: '', website: '' })
   const [code, setCode] = useState('')
-  const [preview, setPreview] = useState(null)
-  const [result, setResult] = useState(null)
+  const [preview, setPreview] = useState<(InvitePreview & { code: string }) | null>(null)
+  const [result, setResult] = useState<{ role: Role; companyName: string; managerName?: string | null } | null>(null)
 
   const isOwner = path === 'owner'
   const steps = isOwner ? ['Your path', 'About you', 'Your company', 'Review'] : ['Your path', 'Invite code', 'About you']
-  const setP = key => e => setPerson({ ...person, [key]: e.target.value })
-  const setC = key => e => setCompany({ ...company, [key]: e.target.value })
+  const setP = (key: keyof PersonForm) => (e: FieldEvent) => setPerson({ ...person, [key]: e.target.value })
+  const setC = (key: keyof CompanyForm) => (e: FieldEvent) => setCompany({ ...company, [key]: e.target.value })
 
   function back() {
     setError(''); setErrors({})
@@ -77,7 +91,7 @@ export default function Onboarding({ defaultName = '', email = '', onDone }) {
   }
 
   function validatePerson() {
-    const e = {}
+    const e: Record<string, string> = {}
     if (person.full_name.trim().length < 2) e.full_name = 'Enter your full name.'
     if (person.job_title.trim().length < 2) e.job_title = 'Enter your job title.'
     if (person.phone && !/^[+\d][\d\s()-]{6,}$/.test(person.phone.trim())) e.phone = 'Enter a valid phone number, or leave it empty.'
@@ -86,7 +100,7 @@ export default function Onboarding({ defaultName = '', email = '', onDone }) {
   }
 
   function validateCompany() {
-    const e = {}
+    const e: Record<string, string> = {}
     if (company.name.trim().length < 2) e.name = 'Enter your company’s name.'
     if (!company.industry) e.industry = 'Pick an industry.'
     if (!company.size) e.size = 'Pick a company size.'
@@ -96,7 +110,7 @@ export default function Onboarding({ defaultName = '', email = '', onDone }) {
     return !Object.keys(e).length
   }
 
-  async function checkCode(e) {
+  async function checkCode(e: FormEvent) {
     e.preventDefault()
     const c = code.trim().toUpperCase()
     if (c.length < 4) return setError('Enter the invite code you received.')
@@ -120,8 +134,8 @@ export default function Onboarding({ defaultName = '', email = '', onDone }) {
         const { data } = await createCompany({ ...personBody, ...company, name: company.name.trim(), country: company.country.trim(), website: company.website.trim() })
         setResult({ role: 'pm', companyName: data.companyName })
       } else {
-        const { data } = await joinCompany({ ...personBody, department: person.department.trim(), invite_code: preview.code })
-        setResult({ role: data.role, companyName: data.companyName, managerName: preview.managerName })
+        const { data } = await joinCompany({ ...personBody, department: person.department.trim(), invite_code: preview!.code })
+        setResult({ role: data.role, companyName: data.companyName, managerName: preview!.managerName })
       }
     } catch (err) {
       setError(apiError(err, isOwner ? 'Could not register the company. Try again.' : 'Could not join. Try again.'))
@@ -130,7 +144,7 @@ export default function Onboarding({ defaultName = '', email = '', onDone }) {
     }
   }
 
-  const shell = content => (
+  const shell = (content: ReactNode) => (
     <div className="min-h-screen bg-canvas flex flex-col">
       <header className="px-6 sm:px-10 h-20 flex items-center justify-between">
         <Logo />

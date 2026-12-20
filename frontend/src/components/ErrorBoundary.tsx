@@ -1,14 +1,15 @@
 import { Component } from 'react'
+import type { ErrorInfo, ReactNode } from 'react'
 
 // Last line of defence: a page that throws shows a friendly screen instead of a blank one
-export default class ErrorBoundary extends Component {
-  state = { error: null }
+export default class ErrorBoundary extends Component<{ children?: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null }
 
-  static getDerivedStateFromError(error) {
+  static getDerivedStateFromError(error: Error) {
     return { error }
   }
 
-  componentDidCatch(error, info) {
+  componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[MeetingOS] page crashed', error, info?.componentStack)
   }
 

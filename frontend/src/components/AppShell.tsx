@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { getExtensionStatus } from '../api'
@@ -7,23 +8,37 @@ import { Avatar, Icon, Logo } from './ui'
 import CompanyChat from './CompanyChat'
 import NotificationsBell from './NotificationsBell'
 import { useDocumentTitle, usePageMeta } from '../lib/pageMeta'
+import type { ExtensionStatus, Role } from '../types'
 
 const STAFF_NAV = [
-  { to: '/pm', icon: 'grid_view', label: 'Meetings' },
+  { to: '/pm', icon: 'grid_view', label: 'Dashboard' },
+  { to: '/meetings', icon: 'forum', label: 'Meetings' },
+  { to: '/calendar', icon: 'calendar_month', label: 'Calendar' },
+  { to: '/team', icon: 'group', label: 'Team' },
+  { to: '/knowledge', icon: 'menu_book', label: 'Company info' },
   { to: '/manager', icon: 'insights', label: 'Team Performance' },
   { to: '/employee', icon: 'task_alt', label: 'My Work' },
   { to: '/connect-extension', icon: 'extension', label: 'Extension' },
 ]
-const EMPLOYEE_NAV = [{ to: '/employee', icon: 'task_alt', label: 'My Work' }]
+const EMPLOYEE_NAV = [
+  { to: '/employee', icon: 'task_alt', label: 'My Work' },
+  { to: '/knowledge', icon: 'menu_book', label: 'Knowledge' },
+]
 
-const HOME = { pm: '/pm', manager: '/pm', employee: '/employee' }
+const HOME: Record<Role, string> = { pm: '/pm', manager: '/pm', employee: '/employee' }
+const homeFor = (role?: Role) => (role && HOME[role]) || '/'
 
 // Breadcrumb trail for the current page: [{ label, to? }]
-function useCrumbs(isStaff) {
+interface Crumb { label: string; to?: string }
+
+function useCrumbs(isStaff: boolean): Crumb[] {
   const { pathname } = useLocation()
   const [params] = useSearchParams()
   const { crumb } = usePageMeta()
-  if (pathname.startsWith('/pm')) return [{ label: 'Meetings & Transcripts' }]
+  if (pathname.startsWith('/pm')) return [{ label: 'Dashboard' }]
+  if (pathname.startsWith('/meetings')) return [{ label: 'Meetings' }]
+  if (pathname.startsWith('/calendar')) return [{ label: 'Calendar' }]
+  if (pathname === '/team') return [{ label: 'Team' }]
   if (pathname.startsWith('/manager')) {
     return params.get('tab') === 'members'
       ? [{ label: 'Team Performance', to: '/manager' }, { label: 'Members & invites' }]
@@ -31,8 +46,9 @@ function useCrumbs(isStaff) {
   }
   if (pathname.startsWith('/employee')) return [{ label: 'My Work' }]
   if (pathname.startsWith('/connect-extension')) return [{ label: 'Chrome Extension' }]
+  if (pathname.startsWith('/knowledge')) return [{ label: isStaff ? 'Company info' : 'Company knowledge' }]
   if (pathname.startsWith('/meeting/')) {
-    return [isStaff ? { label: 'Meetings', to: '/pm' } : { label: 'My Work', to: '/employee' }, { label: crumb || 'Meeting' }]
+    return [isStaff ? { label: 'Meetings', to: '/meetings' } : { label: 'My Work', to: '/employee' }, { label: crumb || 'Meeting' }]
   }
   return [{ label: 'MeetingOS' }]
 }
@@ -41,12 +57,12 @@ function UserMenu() {
   const { userProfile, logout } = useAuth()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
-  const ref = useRef(null)
+  const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return
-    const onClick = e => { if (!ref.current?.contains(e.target)) setOpen(false) }
-    const onKey = e => { if (e.key === 'Escape') setOpen(false) }
+    const onClick = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', onClick)
     document.addEventListener('keydown', onKey)
     return () => { document.removeEventListener('mousedown', onClick); document.removeEventListener('keydown', onKey) }
@@ -66,7 +82,7 @@ function UserMenu() {
             <div className="min-w-0">
               <p className="text-label-lg text-ink capitalize truncate">{userProfile?.name}</p>
               <p className="text-[12px] text-ink-2 truncate">{userProfile?.email}</p>
-              <p className="text-[11px] text-coral-deep font-semibold mt-0.5">{ROLE_LABEL[userProfile?.role]}</p>
+              <p className="text-[11px] text-coral-deep font-semibold mt-0.5">{userProfile?.role && ROLE_LABEL[userProfile.role]}</p>
             </div>
           </div>
           <button role="menuitem" onClick={() => { setOpen(false); navigate('/employee') }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-body-md text-ink hover:bg-surface-container-low">
@@ -81,11 +97,11 @@ function UserMenu() {
   )
 }
 
-function Sidebar({ onNavigate }) {
+function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { userProfile, logout } = useAuth()
   const navigate = useNavigate()
   const isStaff = userProfile?.role === 'pm' || userProfile?.role === 'manager'
-  const [extension, setExtension] = useState(null)
+  const [extension, setExtension] = useState<ExtensionStatus | null>(null)
 
   useEffect(() => {
     if (isStaff) getExtensionStatus().then(r => setExtension(r.data)).catch(() => {})
@@ -94,7 +110,7 @@ function Sidebar({ onNavigate }) {
   return (
     <aside className="h-full w-72 bg-inverse-surface flex flex-col justify-between p-4">
       <div className="flex flex-col gap-7">
-        <Link to={HOME[userProfile?.role] || '/'} onClick={onNavigate} className="px-2 pt-1 self-start rounded-xl focus-visible:ring-2 focus-visible:ring-coral" aria-label="Go to your dashboard"><Logo dark /></Link>
+        <Link to={homeFor(userProfile?.role)} onClick={onNavigate} className="px-2 pt-1 self-start rounded-xl focus-visible:ring-2 focus-visible:ring-coral" aria-label="Go to your dashboard"><Logo dark /></Link>
         <nav className="flex flex-col gap-1" aria-label="Main">
           {(isStaff ? STAFF_NAV : EMPLOYEE_NAV).map(item => (
             <NavLink
@@ -131,7 +147,7 @@ function Sidebar({ onNavigate }) {
             <Avatar name={userProfile?.name || '?'} size={36} />
             <div className="min-w-0">
               <p className="text-label-lg text-white truncate capitalize">{userProfile?.name}</p>
-              <p className="text-label-sm text-ink-3">{ROLE_LABEL[userProfile?.role] || ''}</p>
+              <p className="text-label-sm text-ink-3">{(userProfile?.role && ROLE_LABEL[userProfile.role]) || ''}</p>
             </div>
           </div>
           <button
@@ -147,7 +163,24 @@ function Sidebar({ onNavigate }) {
   )
 }
 
-export default function AppShell({ children }) {
+// Shown in demo workspaces only: the data is a sandbox that is wiped after 48 hours
+function DemoBanner() {
+  const { logout } = useAuth()
+  const navigate = useNavigate()
+  return (
+    <div role="status" className="bg-panel text-white text-body-sm px-4 sm:px-8 py-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+      <span className="flex items-center gap-2"><Icon name="science" size={16} className="text-coral" />Demo workspace · sample company &amp; data · resets after 48 hours</span>
+      <button onClick={async () => {
+        // An anonymous demo account cannot be signed back into, so leaving means losing the sandbox
+        if (!confirm('Leave the demo? The demo workspace and anything you added to it will be lost, and you cannot come back to it.')) return
+        await logout()
+        navigate('/login')
+      }} className="font-semibold text-coral hover:underline">Sign up for real</button>
+    </div>
+  )
+}
+
+export default function AppShell({ children }: { children: ReactNode }) {
   const { userProfile } = useAuth()
   const navigate = useNavigate()
   const [drawer, setDrawer] = useState(false)
@@ -157,7 +190,7 @@ export default function AppShell({ children }) {
 
   useEffect(() => {
     if (!drawer) return
-    const onKey = e => { if (e.key === 'Escape') setDrawer(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawer(false) }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [drawer])
@@ -175,13 +208,14 @@ export default function AppShell({ children }) {
       )}
 
       <div className="lg:pl-72 flex flex-col min-h-screen">
+        {userProfile?.isDemo && <DemoBanner />}
         <header className="sticky top-0 z-40 h-16 bg-canvas/85 backdrop-blur-xl border-b border-black/4">
           <div className="h-full px-4 sm:px-8 flex items-center justify-between gap-4">
             <nav aria-label="Breadcrumb" className="flex items-center gap-2 min-w-0">
               <button className="lg:hidden w-9 h-9 -ml-1 rounded-full flex items-center justify-center hover:bg-surface-container" onClick={() => setDrawer(true)} aria-label="Open menu">
                 <Icon name="menu" />
               </button>
-              <Link to={HOME[userProfile?.role] || '/'} className="hidden sm:inline text-label-md text-ink-2 hover:text-ink">MeetingOS</Link>
+              <Link to={homeFor(userProfile?.role)} className="hidden sm:inline text-label-md text-ink-2 hover:text-ink">MeetingOS</Link>
               {crumbs.map((c, i) => (
                 <span key={i} className={`flex items-center gap-2 min-w-0 ${i < crumbs.length - 1 ? 'hidden sm:flex' : ''}`}>
                   <span className="hidden sm:inline text-ink-3">/</span>
