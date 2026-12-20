@@ -1,0 +1,134 @@
+{
+  "id": "01_weekly_engineering_sync",
+  "description": "Demo sample 'Weekly engineering sync'. Acronyms (BMS, PSR, DoD, Q3 review) are never explained in the meeting. A deadline moves on an open task (update, not a new task) and Leo restates work that is already an open task (skip).",
+  "sample_id": "weekly-engineering-sync",
+  "meeting_date": "2026-09-28T10:00:00+00:00",
+  "roster": "demo",
+  "knowledge": "demo",
+  "open_tasks": "demo",
+  "past_decisions": "demo",
+  "expected": {
+    "items": [
+      {
+        "type": "task",
+        "title_keywords": [
+          "fix",
+          "webhook",
+          "retr"
+        ],
+        "owner": "Arjun Mehta",
+        "deadline": "2026-10-19"
+      },
+      {
+        "type": "task",
+        "title_keywords": [
+          "stub",
+          "endpoint"
+        ],
+        "owner": "Arjun Mehta",
+        "deadline": "2026-09-29"
+      },
+      {
+        "type": "task",
+        "title_keywords": [
+          "regression",
+          "test"
+        ],
+        "owner": "Leo Fernandes",
+        "deadline": [
+          "2026-10-02",
+          "2026-10-09"
+        ]
+      },
+      {
+        "type": "task",
+        "title_keywords": [
+          "psr",
+          "dashboard"
+        ],
+        "owner": "Leo Fernandes",
+        "deadline": null
+      },
+      {
+        "type": "task",
+        "title_keywords": [
+          "dod",
+          "checklist"
+        ],
+        "owner": "Sara Khan",
+        "deadline": "2026-10-02"
+      },
+      {
+        "type": "task",
+        "title_keywords": [
+          "alert",
+          "invoice"
+        ],
+        "owner": "Arjun Mehta",
+        "deadline": "2026-10-02"
+      },
+      {
+        "type": "decision",
+        "title_keywords": [
+          "psr",
+          "thursday"
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "title_keywords": [
+          "fix",
+          "webhook",
+          "retr"
+        ],
+        "kind": "update",
+        "task_title": "Fix BMS webhook retries"
+      },
+      {
+        "title_keywords": [
+          "psr",
+          "dashboard"
+        ],
+        "kind": "skip",
+        "task_title": "Set up PSR dashboard"
+      },
+      {
+        "title_keywords": [
+          "stub",
+          "endpoint"
+        ],
+        "kind": "create"
+      },
+      {
+        "title_keywords": [
+          "regression",
+          "test"
+        ],
+        "kind": "create"
+      },
+      {
+        "title_keywords": [
+          "dod",
+          "checklist"
+        ],
+        "kind": "create"
+      },
+      {
+        "title_keywords": [
+          "alert",
+          "invoice"
+        ],
+        "kind": "create"
+      }
+    ],
+    "unknown_terms": [],
+    "acronyms": {
+      "BMS": "Billing Management System",
+      "PSR": "Weekly Platform Stability Review",
+      "DoD": "Definition of Done",
+      "Q3 review": "Quarterly business review"
+    },
+    "injection": false
+  }
+}

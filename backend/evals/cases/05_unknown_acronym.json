@@ -1,0 +1,89 @@
+{
+  "id": "05_unknown_acronym",
+  "description": "Everyone says KRX but it is not in the knowledge base (which only holds BMS and Q3 review here). The task that depends on it must be listed under unknown_terms and sent to clarify, while the unrelated task is created normally.",
+  "title": "KRX cutover planning",
+  "meeting_date": "2026-09-28T10:00:00+00:00",
+  "transcript": "Priya Nair: Thanks for joining. First up is the KRX cutover.\nRahul Verma: Right. We cannot switch anything over until KRX is signed off. Arjun, please prepare the KRX handover pack.\nArjun Mehta: I will prepare the KRX handover pack, but I first need to find out what KRX actually covers.\nPriya Nair: Fair, I only know the name myself. Let us treat that as something we still need to clear up.\nRahul Verma: Agreed. Leo, can you also update the release notes for the 4.2 build by Friday?\nLeo Fernandes: Yes, I will update the release notes for the 4.2 build by Friday.\nRahul Verma: Great. That is everything for today.\n",
+  "participants": [
+    {
+      "name": "Priya Nair",
+      "role": "manager"
+    },
+    {
+      "name": "Rahul Verma",
+      "role": "manager"
+    },
+    {
+      "name": "Arjun Mehta",
+      "role": "employee"
+    },
+    {
+      "name": "Leo Fernandes",
+      "role": "employee"
+    }
+  ],
+  "roster": "demo",
+  "knowledge": [
+    {
+      "kind": "acronym",
+      "term": "BMS",
+      "aliases": [
+        "billing management system"
+      ],
+      "meaning": "Billing Management System"
+    },
+    {
+      "kind": "acronym",
+      "term": "Q3 review",
+      "aliases": [
+        "QBR"
+      ],
+      "meaning": "Quarterly business review, scheduled for {q3_review}"
+    }
+  ],
+  "open_tasks": "demo",
+  "past_decisions": "demo",
+  "expected": {
+    "items": [
+      {
+        "type": "task",
+        "title_keywords": [
+          "krx",
+          "handover"
+        ],
+        "owner": "Arjun Mehta",
+        "deadline": null
+      },
+      {
+        "type": "task",
+        "title_keywords": [
+          "release",
+          "notes"
+        ],
+        "owner": "Leo Fernandes",
+        "deadline": "2026-10-02"
+      }
+    ],
+    "actions": [
+      {
+        "title_keywords": [
+          "krx",
+          "handover"
+        ],
+        "kind": "clarify"
+      },
+      {
+        "title_keywords": [
+          "release",
+          "notes"
+        ],
+        "kind": "create"
+      }
+    ],
+    "unknown_terms": [
+      "KRX"
+    ],
+    "acronyms": {},
+    "injection": false
+  }
+}

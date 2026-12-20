@@ -1,0 +1,66 @@
+{
+  "id": "04_pure_duplicate",
+  "description": "Arjun only confirms that billing rate limiting is still his, with nothing new. The same work is already an open task, so the right action is skip, pointing at that task.",
+  "title": "Billing check-in",
+  "meeting_date": "2026-09-28T10:00:00+00:00",
+  "transcript": "Rahul Verma: Quick check on billing. Arjun, where are we on the rate limiting for the billing API?\nArjun Mehta: Nothing has changed since we last talked. The per-customer limits on the public billing endpoints are still on my list, and I will keep working on them with the same deadline.\nRahul Verma: Okay, so there is no new date to track?\nArjun Mehta: No. It is the same piece of work we already agreed, I am only confirming that it is still mine.\nRahul Verma: Fine. Nothing else on billing from me.\nArjun Mehta: Same here.\nRahul Verma: Thanks, Arjun.\n",
+  "participants": [
+    {
+      "name": "Rahul Verma",
+      "role": "manager"
+    },
+    {
+      "name": "Arjun Mehta",
+      "role": "employee"
+    }
+  ],
+  "roster": "demo",
+  "knowledge": "demo",
+  "open_tasks": [
+    {
+      "title": "Add rate limiting to the billing API",
+      "description": "Per-customer limits on the public billing endpoints",
+      "owner": "arjun",
+      "days": 12,
+      "status": "pending",
+      "progress": 0
+    },
+    {
+      "title": "Write Orion onboarding copy",
+      "description": "Final copy for every step of the Orion onboarding flow",
+      "owner": "meera",
+      "days": 6,
+      "status": "pending",
+      "progress": 0
+    }
+  ],
+  "past_decisions": [],
+  "expected": {
+    "items": [
+      {
+        "type": "task",
+        "title_keywords": [
+          "rate",
+          "limit",
+          "billing"
+        ],
+        "owner": "Arjun Mehta",
+        "deadline": null
+      }
+    ],
+    "actions": [
+      {
+        "title_keywords": [
+          "rate",
+          "limit",
+          "billing"
+        ],
+        "kind": "skip",
+        "task_title": "Add rate limiting to the billing API"
+      }
+    ],
+    "unknown_terms": [],
+    "acronyms": {},
+    "injection": false
+  }
+}

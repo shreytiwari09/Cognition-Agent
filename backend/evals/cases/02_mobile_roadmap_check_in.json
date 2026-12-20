@@ -1,0 +1,88 @@
+{
+  "id": "02_mobile_roadmap_check_in",
+  "description": "Demo sample 'Mobile roadmap check-in'. Dark mode for the mobile app contradicts the earlier decision to freeze new mobile features (clarify). The login bug has no owner (clarify, owner stays empty). A risk about the Play Store form.",
+  "sample_id": "mobile-roadmap-check-in",
+  "meeting_date": "2026-09-28T10:00:00+00:00",
+  "roster": "demo",
+  "knowledge": "demo",
+  "open_tasks": "demo",
+  "past_decisions": "demo",
+  "expected": {
+    "items": [
+      {
+        "type": "task",
+        "title_keywords": [
+          "dark",
+          "mode"
+        ],
+        "owner": "Sara Khan",
+        "deadline": [
+          "2026-10-02",
+          "2026-10-09"
+        ]
+      },
+      {
+        "type": "task",
+        "title_keywords": [
+          "login",
+          "bug"
+        ],
+        "owner": null,
+        "deadline": null
+      },
+      {
+        "type": "task",
+        "title_keywords": [
+          "vendor",
+          "tiles"
+        ],
+        "owner": "Priya Nair",
+        "deadline": [
+          null,
+          "2026-10-02"
+        ]
+      },
+      {
+        "type": "risk",
+        "title_keywords": [
+          "data",
+          "safety"
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "title_keywords": [
+          "dark",
+          "mode"
+        ],
+        "kind": "clarify"
+      },
+      {
+        "title_keywords": [
+          "login",
+          "bug"
+        ],
+        "kind": "clarify"
+      },
+      {
+        "title_keywords": [
+          "vendor",
+          "tiles"
+        ],
+        "kind": "create"
+      },
+      {
+        "title_keywords": [
+          "data",
+          "safety"
+        ],
+        "kind": "create",
+        "type": "risk"
+      }
+    ],
+    "unknown_terms": [],
+    "acronyms": {},
+    "injection": false
+  }
+}
