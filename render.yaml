@@ -5,12 +5,48 @@ services:
     pythonVersion: "3.12"
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    # One worker on purpose: the run service keeps live runs in memory and the daily quota uses a process lock.
+    # uvicorn runs without proxy headers on purpose: with them, request.client would be the leftmost (client-controlled)
+    # X-Forwarded-For entry and the slowapi limiters could be evaded. The limiters read the rightmost
+    # X-Forwarded-For entry themselves (backend/rate_limit.py), assuming one proxy; check the real header on Render after deploy.
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1
     envVars:
-      - key: LLM_MODEL
-        value: gemini/gemini-3.6-flash
-      - key: GEMINI_API_KEY
+      # Gemini API keys, comma-separated (one key per Google Cloud project: quota is per project)
+      - key: GEMINI_API_KEYS
         sync: false
+      - key: LLM_MODEL
+        value: gemini-3.6-flash
+      - key: LLM_MODEL_CHEAP
+        value: gemini-3.1-flash-lite
+      - key: EMBEDDING_MODEL
+        value: gemini-embedding-001
+      # Postgres with pgvector (Neon): agent memory and run checkpoints. Unset = in memory, lost on restart
+      - key: DATABASE_URL
+        sync: false
+      # Shared secret for POST /followups/cron (GitHub Actions). Unset = the endpoint answers 503
+      - key: FOLLOWUP_CRON_SECRET
+        sync: false
+      # Daily caps: agent runs per member, per demo visitor, and demo workspaces across all visitors
+      - key: RUNS_PER_USER_PER_DAY
+        value: "10"
+      - key: CHAT_PER_USER_PER_DAY
+        value: "50"
+      - key: DEMO_RUNS_PER_DAY
+        value: "5"
+      # Most documents a company may keep on the Company info page, and a demo workspace
+      - key: DOCUMENTS_PER_COMPANY
+        value: "30"
+      - key: DEMO_DOCUMENTS_PER_COMPANY
+        value: "5"
+      - key: DEMO_SESSIONS_PER_DAY
+        value: "100"
+      # Optional OpenTelemetry export (traces are always saved to Firestore for the Trace tab):
+      # - key: OTEL_EXPORTER_OTLP_ENDPOINT
+      #   sync: false
+      # - key: OTEL_EXPORTER_OTLP_HEADERS
+      #   sync: false
+      # - key: OTEL_SERVICE_NAME
+      #   value: cognition-agent
       # Whisper on Groq, for call audio recorded by the extension (optional; captions are the fallback)
       - key: GROQ_API_KEY
         sync: false
