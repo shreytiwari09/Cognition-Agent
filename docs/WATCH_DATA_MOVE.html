@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Watch the data move</title>
+<style>
+:root{--bg:#faf7f2;--card:#fff;--ink:#231f1a;--mute:#6f675d;--line:#e2d9cb;--hot:#b45309;--soft:#fff1dc;--new:#d8f3df}
+@media(prefers-color-scheme:dark){:root{--bg:#16140f;--card:#211e18;--ink:#eee8dd;--mute:#a79e91;--line:#3a342b;--hot:#f0b35a;--soft:#3d2d12;--new:#1d3f28}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:20px 16px}h1{font-size:22px;margin:0 0 4px}.mute{color:var(--mute)}
+#who{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:18px 0}
+#who div{border:2px solid var(--line);border-radius:12px;padding:10px 4px;text-align:center;background:var(--card);opacity:.45;font-size:14px}
+#who div b{display:block;font-size:24px}#who .on{opacity:1;border-color:var(--hot);background:var(--soft)}
+#say{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;min-height:118px}#say h2{margin:0 0 6px;font-size:19px}
+code{color:var(--hot);font-size:14px}
+#data{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:12px}
+#data section{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card);min-height:190px}
+#data h3{margin:0 0 6px;font-size:14px}#data p{margin:3px 0;font-size:14px;padding:2px 6px;border-radius:6px;overflow-wrap:anywhere}.new{background:var(--new)}
+nav{display:flex;gap:10px;align-items:center;margin:14px 0}button{font:inherit;padding:10px 20px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+#next{background:var(--hot);color:var(--bg);border:0;font-weight:600}button:disabled{opacity:.4}
+@media(max-width:640px){#who{grid-template-columns:repeat(3,1fr)}#data{grid-template-columns:1fr}#data section{min-height:0}}
+</style><main>
+<h1>Watch the data move</h1><div class="mute">One sentence from a meeting: "I'll finish the BMS webhook fix before the Q3 review." Press Next (or the → key).</div>
+<div id="who"></div><div id="say" aria-live="polite"></div>
+<nav><button id="back">Back</button><button id="next">Next</button><span id="n" class="mute"></span></nav>
+<div id="data"></div></main>
+<script>
+const WHO=[['🧑‍💼','You'],['🖥️','Website'],['⚙️','Our code'],['🤖','AI (Gemini)'],['🔥','Firebase'],['🐘','Neon']]
+// w: who is active, h: title, t: text, f: file, d: lines added [box, key, text]. Same key replaces the old line.
+const S=[
+{w:[4,5],h:'Before the meeting',t:'The company already has a task and has told the system about itself.',d:[['fb','task','Task: Fix BMS webhook retries — Arjun — due 5 Oct'],['neon','know','BMS = Billing Management System'],['neon','q3','Q3 review is on 19 Oct']]},
+{w:[0,1,2,4],h:'1. You upload the transcript',t:'The website sends it to our code, which saves it as a new meeting with your company ID.',f:'routes/meetings.py',d:[['fb','meet','Meeting: Weekly sync — processing']]},
+{w:[2,5],h:'2. Our code gathers context',t:'It puts the transcript in a notebook (the state) and looks in Neon for company info that fits this meeting. This is the RAG.',f:'graph.py → guard',d:[['note','tr','Transcript: "I\'ll finish the BMS webhook fix…"'],['note','ctx','Context: BMS = Billing Management System']]},
+{w:[2,3],h:'3. The AI reads it',t:'Our code sends the transcript. The AI fills in a form: one task, with the exact words as proof.',f:'graph.py → extract',d:[['note','item','Found: task "Fix BMS webhook", Arjun']]},
+{w:[2,3,4],h:'4. The AI asks to check something',t:'The AI says: "search open tasks for webhook". It only asks. Our code does the search in Firebase and gives the answer back.',f:'tools.py → search_open_tasks',d:[['note','hit','Answer: already exists, Arjun, due 5 Oct']]},
+{w:[2,3],h:'5. The AI makes a plan',t:'The task is already there, so it does not create a copy. It proposes changing the date. Nothing in Firebase has changed yet.',f:'graph.py → planner',d:[['note','plan','Plan: UPDATE the due date to 19 Oct']]},
+{w:[2,4,5],h:'6. Everything pauses',t:'Our code gives the plan a score, saves the whole notebook in Neon, and stops. The plan is saved in Firebase so the website can show it.',f:'graph.py → approval',d:[['neon','cp','Paused run: the full notebook'],['fb','meet','Meeting: Weekly sync — waiting for approval']]},
+{w:[0,1],h:'7. You click Approve',t:'It could be hours later. This click is the command. Without it, nothing below happens.',f:'routes/runs.py',d:[['note','ok','You: APPROVED']]},
+{w:[2,5],h:'8. The run wakes up',t:'Our code loads the notebook from Neon and continues from the same place.',f:'runner.py',d:[]},
+{w:[2,4],h:'9. The task changes',t:'This is the moment the data changes. Look at the Firebase box: 5 Oct became 19 Oct.',f:'graph.py → execute, which calls update_task in actions.py',d:[['fb','task','Task: Fix BMS webhook retries — Arjun — due 19 Oct']]},
+{w:[2,3,4],h:'10. The minutes are written',t:'The AI writes the summary and our code saves it on the meeting.',f:'graph.py → summarize',d:[['fb','meet','Meeting: Weekly sync — completed'],['fb','mom','Minutes: Arjun will finish the BMS fix by 19 Oct']]},
+{w:[0,1,4],h:'11. You open the dashboard',t:'The website asks our code for the meeting. Our code reads it from Firebase and you see the new date and the minutes.',f:'routes/meetings.py',d:[]}]
+const BOX={fb:'🔥 Firebase (the app\'s data)',note:'📒 Notebook for this run',neon:'🐘 Neon (the agent\'s memory)'}
+let i=0;const $=id=>document.getElementById(id)
+function draw(){
+ const s=S[i];$('who').innerHTML=WHO.map(([e,n],k)=>`<div class="${s.w.includes(k)?'on':''}"><b>${e}</b>${n}</div>`).join('')
+ $('say').innerHTML=`<h2>${s.h}</h2><div>${s.t}</div>${s.f?`<p class="mute">File: <code>${s.f}</code></p>`:''}`
+ const m={fb:new Map,note:new Map,neon:new Map};S.slice(0,i+1).forEach((x,k)=>x.d.forEach(([b,key,t])=>m[b].set(key,[t,k===i&&i>0])))
+ $('data').innerHTML=['fb','note','neon'].map(b=>`<section><h3>${BOX[b]}</h3>${[...m[b].values()].map(([t,n])=>`<p class="${n?'new':''}">${t}</p>`).join('')||'<p class="mute">empty</p>'}</section>`).join('')
+ $('n').textContent=`${i+1} of ${S.length}. Green = just changed.`;$('back').disabled=!i;$('next').disabled=i===S.length-1}
+$('next').onclick=()=>{if(i<S.length-1){i++;draw()}};$('back').onclick=()=>{if(i){i--;draw()}}
+onkeydown=e=>{if(e.key==='ArrowRight')$('next').click();if(e.key==='ArrowLeft')$('back').click()};draw()
+</script></html>
