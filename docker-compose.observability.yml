@@ -1,0 +1,12 @@
+# Local trace viewer for the agent. Start it with:  docker compose -f docker-compose.observability.yml up -d
+# Then run the backend with this in backend/.env:
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+# and open the Jaeger UI at http://localhost:16686 (service: cognition-agent).
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"   # Jaeger UI
+      - "4318:4318"     # OTLP over HTTP (what the backend sends)
