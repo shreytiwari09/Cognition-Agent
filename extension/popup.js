@@ -63,7 +63,7 @@ async function renderMeet() {
     show('btnStop')
   } else if (c?.status === 'sent') {
     dot.classList.add('ok')
-    el('statusText').textContent = 'Sent: agents are processing it'
+    el('statusText').textContent = 'Sent: the agent is processing it'
     el('statusHint').textContent = 'Tasks, decisions and minutes will appear in MeetingOS in a couple of minutes.'
     show('btnOpen', !!c.meetingUrl)
   } else if (c?.lines) {

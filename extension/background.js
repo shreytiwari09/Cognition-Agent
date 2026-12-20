@@ -105,7 +105,7 @@ async function upload(key) {
     if (!res.ok) return { ok: false, error: body.detail || `Server error (${res.status})` }
 
     const url = `${connection.appUrl}/meeting/${body.meeting_id}`
-    notify('Meeting sent to MeetingOS', `“${capture.title}”: AI agents are extracting tasks now. Click to open.`, url)
+    notify('Meeting sent to MeetingOS', `“${capture.title}”: the meeting agent is extracting tasks now. Click to open.`, url)
     return { ok: true, meetingId: body.meeting_id, url }
   } catch {
     return { ok: false, error: 'Could not reach the MeetingOS server' }

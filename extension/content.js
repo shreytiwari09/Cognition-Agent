@@ -251,7 +251,7 @@ function renderPill() {
     button = '<button data-a="stop">Stop</button>'
   }
   else if (c?.status === 'sending') { dot = '#a78bfa'; text = state.audio?.chunks?.length ? 'Finishing the audio transcript and sending…' : 'Sending to MeetingOS…' }
-  else if (c?.status === 'sent') { dot = '#22c55e'; text = 'Sent · agents are processing'; button = c.meetingUrl ? '<button data-a="open">Open</button>' : '' }
+  else if (c?.status === 'sent') { dot = '#22c55e'; text = 'Sent · the agent is processing'; button = c.meetingUrl ? '<button data-a="open">Open</button>' : '' }
   else if (c?.status === 'ready' && lines) { dot = '#a78bfa'; text = c.error ? `Not sent: ${c.error}` : `Captured ${lines} lines`; button = '<button data-a="send">Send</button>' }
   else if (state.inCall) { button = '<button data-a="start">Record</button>' }
 
