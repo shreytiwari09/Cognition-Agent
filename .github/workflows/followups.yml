@@ -1,0 +1,30 @@
+# Daily follow-up job: asks the backend to draft follow-ups for overdue work in every company and to delete old
+# demo workspaces. The calls also keep the Render service warm once a day.
+#
+# Set two repository secrets (Settings > Secrets and variables > Actions):
+#   BACKEND_URL            the backend's base URL, e.g. https://cognition-meetingos.onrender.com (no trailing slash)
+#   FOLLOWUP_CRON_SECRET   the same value as FOLLOWUP_CRON_SECRET in the backend's environment
+name: Daily follow-ups
+
+on:
+  schedule:
+    - cron: "30 3 * * *"   # 03:30 UTC = 09:00 IST
+  workflow_dispatch:
+
+permissions: {}   # the job only calls the backend; it needs no access to this repository
+
+jobs:
+  followups:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12   # 3 attempts x 180 s + 2 pauses x 30 s = 10 minutes at most
+    steps:
+      - name: Call the backend
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          FOLLOWUP_CRON_SECRET: ${{ secrets.FOLLOWUP_CRON_SECRET }}
+        run: |
+          # A sleeping Render service can take a minute to wake up. Retry only on timeouts, refused connections and
+          # 408, 429 and 5xx answers; a 401 (wrong secret) fails the job at once.
+          curl -fsS --max-time 180 --retry 2 --retry-delay 30 --retry-connrefused \
+            -X POST "$BACKEND_URL/followups/cron" \
+            -H "X-Cron-Secret: $FOLLOWUP_CRON_SECRET"
