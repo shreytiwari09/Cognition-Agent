@@ -8,25 +8,28 @@ Only a SHA-256 hash is stored.
 from datetime import datetime, timezone
 import hashlib
 import secrets
+import threading
 
 from cachetools import TTLCache
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from slowapi import Limiter
-from slowapi.util import get_remote_address
 
 from auth_middleware import get_user_profile, require_role
 from firebase_config import db
+from rate_limit import client_ip
 from routes.meetings import TranscriptUpload, start_meeting
 import transcription
 
 router = APIRouter(prefix="/extension", tags=["extension"])
-limiter = Limiter(key_func=get_remote_address)
+limiter = Limiter(key_func=client_ip)
 
 TOKEN_PREFIX = "mos_ext_"
 STAFF = ('pm', 'manager')
+LAST_USED_THROTTLE_SECONDS = 60
 MAX_AUDIO_BYTES = 15 * 1024 * 1024        # a 90 s chunk of compressed audio is well under 1 MB
 _team_names = TTLCache(maxsize=256, ttl=600)
+_team_names_lock = threading.Lock()   # TTLCache is not thread-safe, and it is read from worker threads
 
 
 def _hash(token: str) -> str:
@@ -44,8 +47,12 @@ def _revoke_all(uid: str) -> int:
     return len(docs)
 
 
-def get_extension_user(authorization: str | None = Header(None)) -> dict:
-    """Resolve `Authorization: Bearer mos_ext_...` to a *current* profile (role/company re-checked every call)."""
+def resolve_extension_token(authorization: str | None, roles: tuple[str, ...] | None = STAFF, *,
+                            throttle_last_used: bool = False) -> dict:
+    """Resolve the raw `Authorization: Bearer mos_ext_...` header value to a *current* profile (role/company
+    re-checked every call). `roles` limits who may use the token (None: any role of the token's company).
+    `throttle_last_used` skips the lastUsedAt write when it is under a minute old (for chatty callers like MCP).
+    Raises HTTPException 401 for a missing, unknown, revoked or no-longer-valid token."""
     token = (authorization or '').removeprefix('Bearer ').strip()
     if not token.startswith(TOKEN_PREFIX):
         raise HTTPException(status_code=401, detail="Extension is not connected")
@@ -58,11 +65,18 @@ def get_extension_user(authorization: str | None = Header(None)) -> dict:
         profile = get_user_profile(record['uid'])
     except HTTPException:
         raise HTTPException(status_code=401, detail="Account no longer exists. Connect the extension again.")
-    if profile.get('companyId') != record.get('companyId') or profile.get('role') not in STAFF:
+    if profile.get('companyId') != record.get('companyId') or (roles is not None and profile.get('role') not in roles):
         ref.delete()  # left the company or lost upload rights: the token dies with that
         raise HTTPException(status_code=401, detail="You no longer have access to upload meetings. Connect again.")
-    ref.update({'lastUsedAt': _now()})
+    last = record.get('lastUsedAt')
+    if not (throttle_last_used and hasattr(last, 'timestamp') and _now().timestamp() - last.timestamp() < LAST_USED_THROTTLE_SECONDS):
+        ref.update({'lastUsedAt': _now()})
     return profile
+
+
+def get_extension_user(authorization: str | None = Header(None)) -> dict:
+    """FastAPI dependency: the staff user behind the extension's bearer token."""
+    return resolve_extension_token(authorization)
 
 
 @router.post("/token")
@@ -115,11 +129,16 @@ def upload_from_extension(request: Request, data: TranscriptUpload, background_t
 
 def _company_context(company_id: str) -> tuple[str, list[str]]:
     """Company name and member names, used as Whisper's spelling hints (cached for 10 minutes)."""
-    if company_id not in _team_names:
-        company = db.collection('companies').document(company_id).get().to_dict() or {}
-        names = [d.to_dict().get('name', '') for d in db.collection('users').where('companyId', '==', company_id).stream()]
-        _team_names[company_id] = (company.get('name', ''), sorted({n.strip() for n in names if n and n.strip()})[:40])
-    return _team_names[company_id]
+    with _team_names_lock:
+        cached = _team_names.get(company_id)
+    if cached:
+        return cached
+    company = db.collection('companies').document(company_id).get().to_dict() or {}
+    names = [d.to_dict().get('name', '') for d in db.collection('users').where('companyId', '==', company_id).stream()]
+    context = (company.get('name', ''), sorted({n.strip() for n in names if n and n.strip()})[:40])
+    with _team_names_lock:
+        _team_names[company_id] = context
+    return context
 
 
 @router.post("/transcribe")
@@ -132,7 +151,7 @@ async def transcribe_chunk(request: Request, audio: UploadFile = File(...), titl
         raise HTTPException(status_code=400, detail="Empty audio")
     if len(data) > MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail="Audio chunk is too large")
-    company, names = _company_context(user['companyId'])
+    company, names = await run_in_threadpool(_company_context, user['companyId'])
     prompt = transcription.build_prompt(company, names, title.strip()[:120])
     try:
         segments = await run_in_threadpool(transcription.transcribe, data, audio.filename or 'chunk.webm', audio.content_type or 'audio/webm', prompt)

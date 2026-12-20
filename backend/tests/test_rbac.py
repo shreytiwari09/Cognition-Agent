@@ -6,8 +6,9 @@ from fastapi.testclient import TestClient
 
 import access
 import auth_middleware
+from agent import runner
 from main import app
-from routes import companies, meetings, tasks
+from routes import analytics as analytics_routes, companies, meetings, tasks
 from tests.fake_firestore import FakeDb
 
 NOW = datetime.now(timezone.utc)
@@ -46,9 +47,9 @@ def seed():
 @pytest.fixture(autouse=True)
 def fake_db(monkeypatch):
     fake = FakeDb(seed())
-    for module in (companies, meetings, tasks, access, auth_middleware):
+    for module in (companies, meetings, tasks, access, auth_middleware, analytics_routes):
         monkeypatch.setattr(module, 'db', fake)
-    monkeypatch.setattr(meetings, 'process_with_crew', lambda *a, **k: None)
+    monkeypatch.setattr(runner, 'start_run', lambda *a, **k: None)   # no agent in these tests
     monkeypatch.setattr(companies.limiter, 'enabled', False)  # the 5/minute join limit would trip across tests
     yield fake
     app.dependency_overrides.clear()
@@ -362,3 +363,113 @@ def test_joining_stores_the_persons_details(fake_db):
 def test_members_cannot_preview_invites():
     as_user(EMP_A)
     assert client.get('/companies/invite-preview', params={'code': 'ABCD1234'}).status_code == 409
+
+
+# ── Name-only tasks, removed members, rate limits ────────────────────────────
+
+def test_a_name_only_task_belongs_to_nobody_when_two_people_share_the_name(fake_db):
+    old = dict(companyId=CO, meeting_id='mA', title='Old task', assigned_to='anika rao', status='pending', acceptance='pending',
+               teamManagerId='mgrA', validated='approved')
+    fake_db.data['tasks/legacy'] = old
+    fake_db.data['users/elsewhere'] = {'name': 'Anika Rao', 'role': 'employee', 'companyId': 'co_2'}   # another company does not count
+    assert access.is_assignee(old, EMP_A)
+    as_user(EMP_A)
+    assert 'legacy' in [t['id'] for t in client.get('/tasks/mine').json()]
+
+    twin = {'uid': 'twin', 'name': 'anika rao ', 'role': 'employee', 'companyId': CO, 'managerId': 'mgrB'}
+    fake_db.data['users/twin'] = {k: v for k, v in twin.items() if k != 'uid'}
+    for person in (EMP_A, twin):
+        assert not access.is_assignee(old, person)
+        as_user(person)
+        assert 'legacy' not in [t['id'] for t in client.get('/tasks/mine').json()]
+        assert 'legacy' not in [t['id'] for t in client.get('/tasks/').json()]
+        assert client.patch('/tasks/legacy/acceptance', json={'accept': True}).status_code == 403
+        assert not any(i['id'].endswith(':legacy') for i in client.get('/notifications').json()['items'])
+    fake_db.data['tasks/legacy']['meeting_id'] = 'mA'
+    as_user(OWNER)
+    counted = {m['uid']: m['allTime']['assigned'] for m in client.get('/analytics/team').json()['members']}
+    assert counted['empA'] == 1 and counted['twin'] == 0   # only the task that carries empA's id
+    assert access.is_assignee({**old, 'owner_uid': 'empA'}, EMP_A)   # an id still decides on its own
+
+
+def _invite(fake_db, code, created_at):
+    fake_db.data[f'invites/{code}'] = {'companyId': CO, 'role': 'employee', 'managerId': None, 'uses': 0, 'maxUses': 5,
+                                       'createdAt': created_at, 'expiresAt': NOW + timedelta(days=1)}
+
+
+def test_a_removed_person_cannot_come_back_with_an_old_invite(fake_db):
+    _invite(fake_db, 'OLDCODE1', NOW - timedelta(hours=1))
+    fake_db.data[f'companies/{CO}']['inviteCode'] = 'LEGACY99'
+    as_user(OWNER)
+    assert client.delete('/companies/team/empA').status_code == 200
+
+    removed = {'uid': 'empA', 'name': 'Anika Rao'}
+    as_user(removed)
+    for code in ('OLDCODE1', 'LEGACY99'):
+        assert client.get(f'/companies/invite-preview?code={code}').status_code == 400
+        r = client.post('/companies/join', json={**PERSON, 'invite_code': code})
+        assert r.status_code == 400 and 'removed' in r.json()['detail']
+    assert 'companyId' not in users(fake_db, 'empA')
+
+    as_user({**NEWBIE})   # the old code still works for anyone else
+    assert client.get('/companies/invite-preview?code=OLDCODE1').status_code == 200
+
+    as_user(OWNER)
+    fresh = client.post('/companies/invites', json={'role': 'employee'}).json()['code']
+    as_user(removed)
+    assert client.get(f'/companies/invite-preview?code={fresh}').status_code == 200
+    assert client.post('/companies/join', json={**PERSON, 'invite_code': fresh}).status_code == 200
+    assert users(fake_db, 'empA')['companyId'] == CO
+
+
+def test_removing_a_manager_revokes_the_invites_they_created(fake_db):
+    for code, creator, company in (('MGRCODE1', 'mgrA', CO), ('MGRCODE2', 'mgrA', CO), ('BEACODE1', 'mgrB', CO), ('ELSECODE', 'mgrA', 'co_2')):
+        _invite(fake_db, code, NOW)
+        fake_db.data[f'invites/{code}'].update(createdBy=creator, companyId=company)
+    as_user(OWNER)
+    assert client.delete('/companies/team/mgrA').status_code == 200
+    assert sorted(k for k in fake_db.data if k.startswith('invites/')) == ['invites/BEACODE1', 'invites/ELSECODE']
+    as_user(NEWBIE)
+    assert client.get('/companies/invite-preview?code=MGRCODE1').status_code == 404
+
+
+def test_participants_are_matched_leniently_only_for_who_may_open_the_meeting():
+    from agent.deterministic import resolve_owner, resolve_participant
+    team = [{'uid': 'p1', 'name': 'Priya Shah'}, {'uid': 'a1', 'name': 'Arjun Mehta'}, {'uid': 'a2', 'name': 'Arjun Kumar'},
+            {'uid': 's1', 'name': 'Sam Lee'}, {'uid': 's2', 'name': 'Sam Long'}]
+    assert resolve_participant('Priya S.', team)['uid'] == 'p1' and resolve_participant('priya s', team)['uid'] == 'p1'
+    assert resolve_participant('Priya', team)['uid'] == 'p1'          # the strict rules still apply
+    assert resolve_participant('Arjun M.', team)['uid'] == 'a1'
+    for name in ('Priya P.', 'Arjun', 'Sam L.', 'Priya Sharma', 'Arjun Singh', ''):
+        assert resolve_participant(name, team) is None, name           # unknown, ambiguous, or a different surname
+    assert resolve_owner('Priya S.', team) is None                      # task owners are never guessed
+
+
+def test_a_participant_typed_with_an_initial_can_open_the_meeting(fake_db, monkeypatch):
+    r = None
+    as_user(MGR_A)
+    r = client.post('/meetings/upload-transcript', json={'title': 'Sync', 'participants': [{'name': 'Anika R.'}, {'name': 'Rahul'}],
+                                                         'transcript': 'Alan: hello everyone, this is a meeting.'})
+    assert r.status_code == 200, r.text
+    assert fake_db.data[f"meetings/{r.json()['meeting_id']}"]['memberUids'] == ['empA', 'empB']
+
+
+def test_join_limits_are_counted_per_signed_in_user_not_per_proxy(fake_db, monkeypatch):
+    monkeypatch.setattr(companies.limiter, 'enabled', True)
+    companies.limiter.reset()
+    try:
+        preview = lambda: client.get('/companies/invite-preview?code=NOPE1234').status_code
+        as_user({'uid': 'n1'})
+        assert [preview() for _ in range(21)] == [404] * 20 + [429]
+        as_user({'uid': 'n2'})   # same address, another person
+        assert preview() == 404
+    finally:
+        companies.limiter.reset()
+
+
+def test_every_limiter_uses_the_forwarded_address():
+    from main import app as the_app
+    from rate_limit import client_ip
+    from routes import extension
+    assert the_app.state.limiter._key_func is client_ip
+    assert extension.limiter._key_func is client_ip

@@ -156,6 +156,14 @@ def test_owner_sees_everyone_including_managers():
     assert body['summary']['pendingApproval'] == 1
 
 
+def test_meetings_in_flight_count_as_processing(fake_db):
+    for status in ('processing', 'executing', 'awaiting_approval', 'completed'):
+        fake_db.data[f'meetings/x_{status}'] = {'companyId': CO, 'status': status, 'teamManagerId': 'mgrA', 'uploadedBy': 'mgrA',
+                                                'date': NOW, 'title': status, 'memberUids': []}
+    as_user(MGR)
+    assert client.get('/analytics/team').json()['summary']['processing'] == 3
+
+
 def test_window_size_is_adjustable_and_validated():
     as_user(MGR)
     anika = client.get('/analytics/team?window=5').json()['members']

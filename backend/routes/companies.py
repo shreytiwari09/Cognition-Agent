@@ -8,12 +8,12 @@ from auth_middleware import (
     get_current_profile, require_role, get_user_profile, invalidate_user, VALID_ROLES,
 )
 from slowapi import Limiter
-from slowapi.util import get_remote_address
+from rate_limit import user_or_ip
 from datetime import datetime, timezone, timedelta
 import secrets, string
 
 router = APIRouter(prefix="/companies", tags=["companies"])
-limiter = Limiter(key_func=get_remote_address)
+limiter = Limiter(key_func=user_or_ip)
 
 INVITE_ALPHABET = string.ascii_uppercase + string.digits
 INVITE_TTL = timedelta(days=7)
@@ -65,6 +65,30 @@ def _require_no_company(profile: dict):
         raise HTTPException(status_code=409, detail="You already belong to a company")
 
 
+def _signed_in(request: Request, profile: dict = Depends(get_current_profile)) -> dict:
+    """The caller's profile; their uid becomes the rate-limit key."""
+    request.state.uid = profile['uid']
+    return profile
+
+
+def _staff(request: Request, user: dict = Depends(require_role('pm', 'manager'))) -> dict:
+    request.state.uid = user['uid']
+    return user
+
+
+def _removed_ref(company_id: str, uid: str):
+    return db.collection('companies').document(company_id).collection('removedMembers').document(uid)
+
+
+def _refuse_if_removed_since(company_id: str, uid: str, invite_created_at):
+    """Someone who was removed can only come back with an invite made after the removal."""
+    doc = _removed_ref(company_id, uid).get()
+    if not doc.exists:
+        return
+    if invite_created_at is None or invite_created_at <= doc.to_dict()['removedAt']:
+        raise HTTPException(status_code=400, detail="You were removed from this company. Ask for a new invite code.")
+
+
 def _expired(doc: dict) -> bool:
     expires_at = doc.get('expiresAt')
     return bool(expires_at and expires_at < _now())
@@ -78,8 +102,8 @@ def _person_fields(data: PersonDetails) -> dict:
     return fields
 
 
-def _resolve_invite(code: str):
-    """(company_id, role, manager_id, invite_ref or None) for a usable code; raises a friendly error otherwise."""
+def _resolve_invite(code: str, uid: str):
+    """(company_id, role, manager_id, invite_ref or None) for a code `uid` can use; raises a friendly error otherwise."""
     code = code.strip().upper()
     invite_ref = db.collection('invites').document(code)
     invite_doc = invite_ref.get()
@@ -89,6 +113,7 @@ def _resolve_invite(code: str):
             raise HTTPException(status_code=400, detail="This invite has expired. Ask for a new code.")
         if invite.get('uses', 0) >= invite.get('maxUses', INVITE_MAX_USES):
             raise HTTPException(status_code=400, detail="This invite has been used up. Ask for a new code.")
+        _refuse_if_removed_since(invite['companyId'], uid, invite.get('createdAt'))
         manager_id = None
         if invite['role'] == 'employee' and invite.get('managerId'):
             try:
@@ -103,6 +128,7 @@ def _resolve_invite(code: str):
         raise HTTPException(status_code=404, detail="That invite code doesn't exist. Check it and try again.")
     if _expired(docs[0].to_dict()):
         raise HTTPException(status_code=400, detail="This invite has expired. Ask for a new code.")
+    _refuse_if_removed_since(docs[0].id, uid, None)   # the old shared code has no creation time of its own
     return docs[0].id, 'employee', None, None
 
 
@@ -129,7 +155,7 @@ def _require_company_manager(manager_id: str, company_id: str) -> dict:
 
 @router.post("")
 @limiter.limit("5/minute")
-def create_company(request: Request, data: CompanyCreate, profile: dict = Depends(get_current_profile)):
+def create_company(request: Request, data: CompanyCreate, profile: dict = Depends(_signed_in)):
     """Register a company. The registrant becomes its Owner (stored role: pm)."""
     _require_no_company(profile)
 
@@ -153,12 +179,12 @@ def create_company(request: Request, data: CompanyCreate, profile: dict = Depend
 
 @router.get("/invite-preview")
 @limiter.limit("20/minute")
-def preview_invite(request: Request, code: str, profile: dict = Depends(get_current_profile)):
+def preview_invite(request: Request, code: str, profile: dict = Depends(_signed_in)):
     """Before joining: which company, which role and which team does this code lead to?"""
     _require_no_company(profile)
     if not 4 <= len(code.strip()) <= 12:
         raise HTTPException(status_code=400, detail="Invite codes are 8 letters and numbers.")
-    company_id, role, manager_id, _ = _resolve_invite(code)
+    company_id, role, manager_id, _ = _resolve_invite(code, profile['uid'])
     company = db.collection('companies').document(company_id).get().to_dict() or {}
     manager_name = None
     if manager_id:
@@ -168,10 +194,10 @@ def preview_invite(request: Request, code: str, profile: dict = Depends(get_curr
 
 @router.post("/join")
 @limiter.limit("5/minute")
-def join_company(request: Request, data: CompanyJoin, profile: dict = Depends(get_current_profile)):
+def join_company(request: Request, data: CompanyJoin, profile: dict = Depends(_signed_in)):
     """Join with an invite code. The invite decides the role and, for employees, the team."""
     _require_no_company(profile)
-    company_id, role, manager_id, invite_ref = _resolve_invite(data.invite_code)
+    company_id, role, manager_id, invite_ref = _resolve_invite(data.invite_code, profile['uid'])
 
     updates = {**_person_fields(data), 'companyId': company_id, 'role': role, 'updatedAt': _now()}
     if manager_id:
@@ -188,7 +214,7 @@ def join_company(request: Request, data: CompanyJoin, profile: dict = Depends(ge
 
 @router.post("/invites")
 @limiter.limit("30/minute")
-def create_invite(request: Request, data: InviteCreate, user: dict = Depends(require_role('pm', 'manager'))):
+def create_invite(request: Request, data: InviteCreate, user: dict = Depends(_staff)):
     """Owners invite managers (or employees into a chosen team). Managers invite employees into their own team."""
     manager_id = None
     if user['role'] == 'manager':
@@ -348,6 +374,8 @@ def remove_team_member(target_uid: str, user: dict = Depends(require_role('pm', 
     if user['role'] == 'manager' and not (target.get('role') == 'employee' and target.get('managerId') == user['uid']):
         raise HTTPException(status_code=403, detail="Managers can only remove people in their own team")
 
+    # Remembered first, so invites that already exist cannot bring them back
+    _removed_ref(user['companyId'], target_uid).set({'removedAt': _now(), 'removedBy': user['uid']})
     # Delete the membership fields so the user can join another company later
     db.collection('users').document(target_uid).update({
         "companyId": admin_firestore.DELETE_FIELD,
@@ -356,6 +384,9 @@ def remove_team_member(target_uid: str, user: dict = Depends(require_role('pm', 
     })
     if target.get('role') == 'manager':
         _unassign_reports(target_uid, user['companyId'])
+    for invite in list(db.collection('invites').where('createdBy', '==', target_uid).stream()):
+        if invite.to_dict().get('companyId') == user['companyId']:   # their codes must not outlive them
+            db.collection('invites').document(invite.id).delete()
     invalidate_user(target_uid)
 
     return {"message": "User removed from company successfully"}

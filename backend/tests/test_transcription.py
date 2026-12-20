@@ -1,4 +1,6 @@
 """Call-audio transcription for the extension: Whisper output cleanup, spelling hints, and the endpoint."""
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -113,3 +115,21 @@ def test_rejects_empty_audio_and_unconnected_callers(monkeypatch):
     monkeypatch.setattr(transcription, 'transcribe', lambda *a: [])
     assert client.post('/extension/transcribe', headers=connect(), files={'audio': ('c.webm', b'', 'audio/webm')}).status_code == 400
     assert client.post('/extension/transcribe', files={'audio': ('c.webm', b'x', 'audio/webm')}).status_code == 401
+
+
+def test_transcribe_reads_firestore_off_the_event_loop(fake_db, monkeypatch):
+    auth_headers = connect()
+    on_loop = []
+
+    def spy(company_id):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return ('Acme', [])
+
+    monkeypatch.setattr(extension, '_company_context', spy)
+    monkeypatch.setattr(transcription, 'transcribe', lambda *a: [])
+    r = client.post('/extension/transcribe', headers=auth_headers, files={'audio': ('c.webm', b'abc', 'audio/webm')})
+    assert r.status_code == 200 and on_loop == [False]

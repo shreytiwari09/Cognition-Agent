@@ -1,5 +1,7 @@
 """Manual tasks, acceptance by the assignee, reassignment, progress, notifications, export and new analytics."""
 from datetime import date, datetime, timedelta, timezone
+import csv
+import io
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,8 +9,7 @@ from fastapi.testclient import TestClient
 import access
 import analytics as an
 import auth_middleware
-from crew.pipeline import assemble
-from crew.schemas import ExtractedItem, ExtractionResult
+from agent import runner
 from main import app
 from routes import analytics as analytics_routes, meetings, tasks
 from tests.fake_firestore import FakeDb
@@ -151,6 +152,22 @@ def test_notifications_for_employee_and_manager():
     assert {'review', 'meeting'} <= kinds
 
 
+def test_a_plan_waiting_for_approval_notifies_the_uploader_and_the_team_manager(fake_db):
+    fake_db.data['meetings/m2'] = {'companyId': CO, 'status': 'awaiting_approval', 'teamManagerId': 'mgrA', 'uploadedBy': 'owner',
+                                   'title': 'Roadmap', 'date': NOW - timedelta(days=20), 'transcript': 'x', 'memberUids': ['anika'], 'run': {}}
+    for user in (MGR, OWNER):   # the team manager, and the uploader (who is a different person)
+        as_user(user)
+        item = next(i for i in client.get('/notifications').json()['items'] if i['kind'] == 'approval')
+        assert item['id'] == 'approval:m2' and item['link'] == '/meeting/m2' and 'Roadmap' in item['body'] and item['severity'] == 'warning'
+    other_manager = {'uid': 'mgrB', 'name': 'Bea Beta', 'role': 'manager', 'companyId': CO}
+    for user in (ANIKA, other_manager):
+        as_user(user)
+        assert not any(i['kind'] == 'approval' for i in client.get('/notifications').json()['items'])
+    fake_db.data['meetings/m2']['status'] = 'completed'   # once approved it is gone
+    as_user(MGR)
+    assert not any(i['kind'] == 'approval' for i in client.get('/notifications').json()['items'])
+
+
 def test_export_csv_lists_visible_tasks():
     as_user(MGR)
     r = client.get('/analytics/export')
@@ -176,7 +193,7 @@ def test_weekly_series_and_oldest_overdue():
 
 
 def test_upload_stores_people_and_estimates_duration(fake_db, monkeypatch):
-    monkeypatch.setattr(meetings, 'process_with_crew', lambda *a, **k: None)
+    monkeypatch.setattr(runner, 'start_run', lambda *a, **k: None)   # no agent in this test
     as_user(MGR)
     body = {'title': 'Plan', 'participants': [{'name': 'Anika Rao'}, {'name': 'Guest Person'}], 'transcript': 'word ' * 700}
     mid = client.post('/meetings/upload-transcript', json=body).json()['meeting_id']
@@ -188,10 +205,31 @@ def test_upload_stores_people_and_estimates_duration(fake_db, monkeypatch):
     assert listed['duration_minutes'] == 42 and listed['participant_names'] == ['Anika Rao', 'Guest Person']
 
 
-def test_risks_carry_severity_and_mitigation():
-    risk = ExtractedItem(type='risk', title='Sandbox flaky', description='may slip', evidence_quote='the sandbox has been flaky lately',
-                         severity='high', mitigation='Use recorded fixtures')
-    vague = risk.model_copy(update={'severity': None, 'mitigation': '', 'title': 'Other'})
-    result = assemble(meeting_id='m', extraction=ExtractionResult(items=[risk, vague]), assignments=[], reviews=[], followups=[],
-                      team=[], meeting_date=NOW, transcript='the sandbox has been flaky lately')
-    assert [(r['severity'], r['mitigation']) for r in result['risks']] == [('high', 'Use recorded fixtures'), ('medium', '')]
+# ── CSV export safety, done means 100% ───────────────────────────────────────
+
+def test_export_cells_cannot_start_a_formula(fake_db):
+    fake_db.data['tasks/t1'].update(title='=HYPERLINK("http://x","y")', assigned_to='@anika', evidence_quote='-2+3', progress=40)
+    fake_db.data['meetings/m1']['title'] = '+Sync'
+    fake_db.data['tasks/t1']['validatedBy'] = '\tTabbed'
+    as_user(MGR)
+    row = next(csv.DictReader(io.StringIO(client.get('/analytics/export').text)))
+    assert row['task'] == '\'=HYPERLINK("http://x","y")'
+    assert (row['assignee'], row['evidence_quote'], row['meeting'], row['approved_by']) == ("'@anika", "'-2+3", "'+Sync", "'\tTabbed")
+    assert row['progress'] == '40' and row['status'] == 'pending'
+
+
+def test_marking_a_task_done_sets_full_progress_and_reopening_clears_it(fake_db):
+    task(fake_db)['progress'] = 50
+    as_user(ANIKA)
+    assert client.patch('/tasks/t1/status', json={'status': 'done'}).status_code == 200
+    assert task(fake_db)['progress'] == 100
+    assert client.patch('/tasks/t1/status', json={'status': 'pending'}).status_code == 200   # the Reopen button
+    assert task(fake_db)['progress'] == 0 and 'completedAt' not in task(fake_db)
+
+
+def test_reporting_less_than_full_progress_reopens_a_done_task(fake_db):
+    as_user(ANIKA)
+    client.patch('/tasks/t1/progress', json={'progress': 100})
+    assert task(fake_db)['status'] == 'done'
+    assert client.patch('/tasks/t1/progress', json={'progress': 50}).json()['status'] == 'in_progress'
+    assert task(fake_db)['status'] == 'in_progress' and task(fake_db)['progress'] == 50 and 'completedAt' not in task(fake_db)

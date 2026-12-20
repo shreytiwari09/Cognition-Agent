@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import csv
@@ -7,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 
 import analytics as an
-from access import visible_meetings, visible_tasks
+from access import name_key, visible_meetings, visible_tasks
 from auth_middleware import require_role
 from firebase_config import db
 
@@ -16,6 +17,45 @@ router = APIRouter(prefix="/analytics", tags=["analytics"])
 
 def _iso(value):
     return value.isoformat() if hasattr(value, 'isoformat') else value
+
+
+def _ownership(members: list[dict]):
+    """`(task, member) -> is it theirs?` for a company's members."""
+    name_counts = Counter(name_key(m.get('name')) for m in members)
+
+    def belongs_to(task, member):
+        if task.get('owner_uid'):
+            return task['owner_uid'] == member['uid']
+        name = name_key(member.get('name'))   # pre-owner_uid tasks: only a name nobody else has
+        return bool(name) and name_counts[name] == 1 and name_key(task.get('assigned_to')) == name
+
+    return belongs_to
+
+
+@router.get("/team-work")
+def team_work(user: dict = Depends(require_role('pm', 'manager'))):
+    """Each person's tasks and whether they accepted them. Owners see everyone, managers their own team."""
+    today = datetime.now(timezone.utc).date()
+    members = [{'uid': d.id, **d.to_dict()} for d in db.collection('users').where('companyId', '==', user['companyId']).stream()]
+    workers = members if user['role'] == 'pm' else [m for m in members if m.get('managerId') == user['uid']]
+    workers.sort(key=lambda m: (m.get('name') or '').lower())
+    titles = {s.id: s.to_dict().get('title', '') for s in visible_meetings(user)}
+    tasks = [{'id': s.id, **s.to_dict()} for s in visible_tasks(user)]
+    tasks = [t for t in tasks if t.get('validated') != 'rejected']
+    tasks.sort(key=lambda t: (str(an.deadline_of(t) or '9999'), t.get('title') or ''))
+    belongs_to = _ownership(members)
+
+    def row(t):
+        due, acceptance = an.deadline_of(t), t.get('acceptance')
+        return {'id': t['id'], 'title': t.get('title', ''), 'meeting_id': t.get('meeting_id'),
+                'meeting_title': titles.get(t.get('meeting_id')), 'deadline': due.isoformat() if due else None,
+                'status': t.get('status', 'pending'), 'progress': t.get('progress', 0), 'acceptance': acceptance,
+                'decline_reason': t.get('declineReason') if acceptance == 'declined' else None,
+                'overdue': an.is_overdue(t, today)}
+
+    return {'members': [{'uid': m['uid'], 'name': m.get('name', ''), 'role': m.get('role'), 'job_title': m.get('jobTitle', ''),
+                         'department': m.get('department', ''), 'manager_id': m.get('managerId'),
+                         'tasks': [row(t) for t in tasks if belongs_to(t, m)]} for m in workers]}
 
 
 @router.get("/team")
@@ -42,10 +82,7 @@ def team_performance(window: int = Query(an.WINDOW_DEFAULT, ge=3, le=50), user: 
 
     tasks = [{'id': s.id, **s.to_dict()} for s in visible_tasks(user)]
 
-    def belongs_to(task, member):
-        if task.get('owner_uid'):
-            return task['owner_uid'] == member['uid']
-        return (task.get('assigned_to') or '').lower() == (member.get('name') or '').strip().lower()  # pre-owner_uid tasks
+    belongs_to = _ownership(members)
 
     result_members, all_alerts = [], []
     for member in workers:
@@ -109,7 +146,7 @@ def team_performance(window: int = Query(an.WINDOW_DEFAULT, ge=3, le=50), user: 
             'members': len(result_members), 'atRisk': sum(m['status'] == 'at_risk' for m in result_members),
             'needAttention': sum(m['status'] == 'attention' for m in result_members),
             'pendingApproval': len(pending_review),
-            'processing': sum(1 for m in meeting_docs.values() if m.get('status') == 'processing'),
+            'processing': sum(1 for m in meeting_docs.values() if m.get('status') in ('processing', 'executing', 'awaiting_approval')),
             'failed': sum(1 for m in meeting_docs.values() if m.get('status') == 'failed'),
         },
         'alerts': all_alerts,
@@ -126,6 +163,11 @@ def team_performance(window: int = Query(an.WINDOW_DEFAULT, ge=3, le=50), user: 
 
 EXPORT_COLUMNS = ['meeting', 'meeting_date', 'task', 'assignee', 'deadline', 'status', 'progress', 'approval',
                   'approved_by', 'acceptance', 'confidence', 'source', 'created', 'completed', 'evidence_quote']
+
+
+def _plain_cell(value):
+    """Spreadsheets run a cell that starts like a formula; the quote makes them show it as text."""
+    return f"'{value}" if isinstance(value, str) and value.startswith(('=', '+', '-', '@', '\t', '\r')) else value
 
 
 @router.get("/export")
@@ -149,6 +191,6 @@ def export_audit_log(user: dict = Depends(require_role('pm', 'manager'))):
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=EXPORT_COLUMNS)
     writer.writeheader()
-    writer.writerows(rows)
+    writer.writerows({k: _plain_cell(v) for k, v in row.items()} for row in rows)
     return StreamingResponse(iter([buf.getvalue()]), media_type='text/csv',
                              headers={'Content-Disposition': 'attachment; filename="meetingos-audit-log.csv"'})

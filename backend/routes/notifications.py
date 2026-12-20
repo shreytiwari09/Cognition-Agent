@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends
 
 import analytics as an
-from access import can_manage_task, direct_report_uids, is_assignee, visible_meetings, visible_tasks
+from access import assignee_matcher, can_manage_task, direct_report_uids, visible_meetings, visible_tasks
 from auth_middleware import get_current_user
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
@@ -27,12 +27,13 @@ def my_notifications(user: dict = Depends(get_current_user)):
     snaps = visible_tasks(user)
     reports = direct_report_uids(user)
     staff = user['role'] in ('pm', 'manager')
+    is_mine = assignee_matcher(user)
 
     for snap in snaps:
         t, tid = snap.to_dict(), snap.id
         link = f"/meeting/{t.get('meeting_id')}"
         at = _iso(t.get('statusUpdatedAt') or t.get('declinedAt') or t.get('createdAt'))
-        mine = is_assignee(t, user)
+        mine = is_mine(t)
         if mine and t.get('acceptance') == 'pending' and t.get('status') != 'done':
             items.append({'id': f'accept:{tid}', 'kind': 'accept', 'severity': 'info', 'at': _iso(t.get('createdAt')), 'link': '/employee',
                           'title': 'New task for you', 'body': f"“{t.get('title', '')}” is waiting for you to accept it."})
@@ -56,7 +57,13 @@ def my_notifications(user: dict = Depends(get_current_user)):
         week_ago = now - timedelta(days=7)
         for snap in visible_meetings(user):
             m = snap.to_dict()
-            when = m.get('date')
+            when = m.get('createdAt') or m.get('date')   # news is about the upload, not the day the meeting was held
+            if (m.get('status') == 'awaiting_approval' and user['uid'] in (m.get('uploadedBy'), m.get('teamManagerId'))
+                    and isinstance(when, datetime)):   # a plan waits for the person who uploaded the meeting and its team manager, however old
+                items.append({'id': f'approval:{snap.id}', 'kind': 'approval', 'severity': 'warning', 'at': _iso((m.get('run') or {}).get('finished_at') or when),
+                              'link': f'/meeting/{snap.id}', 'title': 'Plan ready for approval',
+                              'body': f"The agent has a plan for “{m.get('title', '')}”. Review it and approve."})
+                continue
             if not isinstance(when, datetime) or when < week_ago:
                 continue
             if m.get('status') == 'completed':

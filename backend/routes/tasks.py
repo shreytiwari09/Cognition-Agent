@@ -1,13 +1,12 @@
 from fastapi import APIRouter, HTTPException, Depends
 from firebase_admin import firestore as admin_firestore
-from access import can_manage_task, can_view_task, direct_report_uids, is_assignee, visible_tasks
+from access import assignee_matcher, can_manage_task, can_view_task, direct_report_uids, is_assignee, visible_tasks
 from auth_middleware import get_current_user, require_role
 from pydantic import BaseModel, Field
 from typing import Literal, Optional
 from datetime import datetime, timezone
 from firebase_config import db
-from dateutil import parser as dparser
-from crew.pipeline import resolve_deadline, resolve_owner
+from agent.deterministic import deadline_date, resolve_deadline, resolve_owner
 import uuid
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -90,20 +89,8 @@ def get_all_tasks(user: dict = Depends(get_current_user)):
 @router.get("/mine")
 def get_my_tasks(user: dict = Depends(get_current_user)):
     tasks = db.collection('tasks').where('companyId', '==', user['companyId']).stream()
-    return [_serialize(t) for t in tasks if is_assignee(t.to_dict(), user)]
-
-
-def _deadline_date(task: dict):
-    if task.get('deadline_date'):
-        return datetime.fromisoformat(task['deadline_date']).date()
-    # Legacy tasks only have free-text deadlines
-    deadline_str = task.get('deadline') or ''
-    if deadline_str.upper() in ('TBD', 'N/A', 'NONE', 'NOT SPECIFIED', ''):
-        return None
-    try:
-        return dparser.parse(deadline_str, fuzzy=True).date()
-    except (ValueError, OverflowError):
-        return None
+    mine = assignee_matcher(user)
+    return [_serialize(t) for t in tasks if mine(t.to_dict())]
 
 
 @router.post("/check-overdue")
@@ -112,7 +99,7 @@ def check_overdue(user: dict = Depends(get_current_user)):
     pending = db.collection('tasks').where('companyId', '==', user['companyId']).where('status', 'in', ['pending', 'in_progress']).stream()
     updated = 0
     for snap in pending:
-        deadline = _deadline_date(snap.to_dict())
+        deadline = deadline_date(snap.to_dict())
         if deadline and deadline < today:
             db.collection('tasks').document(snap.id).update({'status': 'overdue'})
             updated += 1
@@ -162,6 +149,10 @@ def update_task_status(task_id: str, data: TaskStatusUpdate, user: dict = Depend
         'statusUpdatedAt': now,
         'completedAt': now if data.status == 'done' else admin_firestore.DELETE_FIELD,
     }
+    if data.status == 'done':
+        updates['progress'] = 100
+    elif task.get('status') == 'done' and task.get('progress') == 100:
+        updates['progress'] = 0   # reopened: it is no longer complete
     if data.escalated_to:
         updates['escalated_to'] = data.escalated_to
 
@@ -184,6 +175,8 @@ def update_progress(task_id: str, data: ProgressUpdate, user: dict = Depends(get
     }
     if data.progress == 100 and task.get('status') != 'done':
         updates.update(status='done', completedAt=entry['at'])
+    elif data.progress < 100 and task.get('status') == 'done':   # less than complete reopens it
+        updates.update(status='in_progress' if data.progress else 'pending', completedAt=admin_firestore.DELETE_FIELD)
     elif data.progress > 0 and task.get('status') == 'pending':
         updates['status'] = 'in_progress'
     if task.get('acceptance') == 'pending' and is_assignee(task, user):

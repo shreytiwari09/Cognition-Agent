@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 import access
 import auth_middleware
+from agent import runner
 from main import app
 from routes import extension, meetings
 from tests.fake_firestore import FakeDb
@@ -20,7 +21,7 @@ def fake_db(monkeypatch):
                   | {f'companies/{CO}': {'name': 'Acme'}})
     for module in (extension, meetings, access, auth_middleware):
         monkeypatch.setattr(module, 'db', fake)
-    monkeypatch.setattr(meetings, 'process_with_crew', lambda *a, **k: None)
+    monkeypatch.setattr(runner, 'start_run', lambda *a, **k: None)   # no agent in these tests
     monkeypatch.setattr(extension.limiter, 'enabled', False)
     yield fake
     app.dependency_overrides.clear()
@@ -91,3 +92,23 @@ def test_the_extension_can_disconnect_itself():
     headers = connect()
     assert client.delete('/extension/me', headers=headers).json() == {'revoked': 1}
     assert client.get('/extension/me', headers=headers).status_code == 401
+
+
+def test_last_used_is_always_written_for_the_extension_but_throttled_when_asked(fake_db):
+    headers = connect()
+    token = headers['Authorization'].removeprefix('Bearer ')
+    path = f'extensionTokens/{extension._hash(token)}'
+    client.get('/extension/me', headers=headers)
+    first = fake_db.data[path]['lastUsedAt']
+    assert first is not None
+    client.get('/extension/me', headers=headers)
+    assert fake_db.data[path]['lastUsedAt'] > first                      # extension routes: written every call
+    extension.resolve_extension_token(f'Bearer {token}', None, throttle_last_used=True)
+    recent = fake_db.data[path]['lastUsedAt']
+    extension.resolve_extension_token(f'Bearer {token}', None, throttle_last_used=True)
+    assert fake_db.data[path]['lastUsedAt'] == recent                     # under a minute old: not rewritten
+    from datetime import timedelta
+    fake_db.data[path]['lastUsedAt'] = extension._now() - timedelta(seconds=120)
+    old = fake_db.data[path]['lastUsedAt']
+    extension.resolve_extension_token(f'Bearer {token}', None, throttle_last_used=True)
+    assert fake_db.data[path]['lastUsedAt'] > old                         # older than a minute: written again
