@@ -2,7 +2,6 @@ services:
   - type: web
     name: cognition-meetingos-backend
     runtime: python
-    pythonVersion: "3.12"
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     # One worker on purpose: the run service keeps live runs in memory and the daily quota uses a process lock.
@@ -11,6 +10,9 @@ services:
     # X-Forwarded-For entry themselves (backend/rate_limit.py), assuming one proxy; check the real header on Render after deploy.
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1
     envVars:
+      # Render picks the Python version from this variable (the local venv and the tests use 3.12)
+      - key: PYTHON_VERSION
+        value: 3.12.8
       # Gemini API keys, comma-separated (one key per Google Cloud project: quota is per project)
       - key: GEMINI_API_KEYS
         sync: false
