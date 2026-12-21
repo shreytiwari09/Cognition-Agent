@@ -18,7 +18,7 @@ export function demoErrorMessage(err: unknown): string {
   return detailMessage(err, 'Could not start the demo. Check your connection and try again.')
 }
 
-// "Try the demo": anonymous Firebase sign-in, then the backend builds a sandbox company for that user
+// "Explore the live demo": anonymous Firebase sign-in, then the backend builds a sandbox company for that user
 export function useDemoStart() {
   const navigate = useNavigate()
   const { userProfile, refreshProfile, logout } = useAuth()

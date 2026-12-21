@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { getNotifications } from '../api'
 import { useAuth } from '../contexts/AuthContext'
 import { relativeDay } from '../lib/format'
+import { useLiveRefresh } from '../hooks/useLiveRefresh'
 import type { Notification, NotificationKind } from '../types'
 import { Icon } from './ui'
 
@@ -11,8 +12,9 @@ const KIND_ICON: Record<NotificationKind, [string, string]> = {
   due: ['event', 'bg-pending-bg text-pending'], declined: ['do_not_disturb_on', 'bg-overdue-bg text-overdue'],
   review: ['approval', 'bg-pending-bg text-pending'], meeting: ['task_alt', 'bg-forest-soft text-forest'],
   failed: ['error', 'bg-overdue-bg text-overdue'], approval: ['how_to_reg', 'bg-pending-bg text-pending'],
+  escalated: ['flag', 'bg-overdue-bg text-overdue'], risk: ['report', 'bg-overdue-bg text-overdue'], done: ['check_circle', 'bg-forest-soft text-forest'],
 }
-const POLL_MS = 60000
+const POLL_MS = 15000   // short, so an escalation shows up on the manager's bell within seconds
 
 // Bell with a count of items that are new since the person last opened it
 export default function NotificationsBell() {
@@ -26,11 +28,8 @@ export default function NotificationsBell() {
 
   const load = useCallback(() => getNotifications().then(r => setItems(r.data.items)).catch(() => {}), [])
 
-  useEffect(() => {
-    load()
-    const t = setInterval(load, POLL_MS)
-    return () => clearInterval(t)
-  }, [load])
+  useEffect(() => { load() }, [load])
+  useLiveRefresh(() => { void load() }, POLL_MS)   // also refreshes the moment the tab is focused again
 
   useEffect(() => {
     if (!open) return
@@ -58,7 +57,7 @@ export default function NotificationsBell() {
               className="relative w-9 h-9 rounded-full bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-ink-2">
         <Icon name="notifications" size={20} />
         {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-coral text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-canvas">
+          <span key={unread} className="anim-pop absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-coral text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-canvas">
             {unread > 9 ? '9+' : unread}
           </span>
         )}

@@ -117,7 +117,8 @@ async def list_knowledge(user: dict = Depends(get_current_user)):
 
 
 @router.post("")
-async def create_knowledge(entry: KnowledgeEntryIn, user: dict = Depends(writer)):
+@limiter.shared_limit("60/hour", scope="knowledge")
+async def create_knowledge(request: Request, entry: KnowledgeEntryIn, user: dict = Depends(writer)):
     company_id, store = user["companyId"], get_store()
     key = _key_for(entry.term)
     if await _real_entry(store, company_id, key):
@@ -129,7 +130,8 @@ async def create_knowledge(entry: KnowledgeEntryIn, user: dict = Depends(writer)
 
 # Registered before the "/{key}" routes so "bulk" and "lessons" are never read as keys
 @router.post("/bulk")
-async def bulk_knowledge(body: BulkIn, user: dict = Depends(writer)):
+@limiter.shared_limit("10/hour", scope="knowledge_bulk")
+async def bulk_knowledge(request: Request, body: BulkIn, user: dict = Depends(writer)):
     company_id, store = user["companyId"], get_store()
     created, skipped = 0, []
     for line in (ln.strip() for ln in body.text.splitlines()):
@@ -288,7 +290,8 @@ async def delete_document(document_id: str, user: dict = Depends(writer)):
 
 
 @router.put("/{key}")
-async def update_knowledge(key: str, entry: KnowledgeEntryIn, user: dict = Depends(writer)):
+@limiter.shared_limit("60/hour", scope="knowledge")
+async def update_knowledge(request: Request, key: str, entry: KnowledgeEntryIn, user: dict = Depends(writer)):
     company_id, store = user["companyId"], get_store()
     previous = await _real_entry(store, company_id, key)
     if previous is None:

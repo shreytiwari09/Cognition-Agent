@@ -4,69 +4,66 @@ import type { Meeting } from '../types'
 
 const STATUS_ICON: Record<Meeting['status'], string> = { processing: 'sync', awaiting_approval: 'how_to_reg', executing: 'sync', completed: 'task_alt', failed: 'error', cancelled: 'block' }
 
+// One meeting as a row. The parent supplies the bordered list around it.
 export default function MeetingCard({ meeting, onOpen }: { meeting: Meeting; onOpen: () => void }) {
   const st = MEETING_STATUS[meeting.status] || { label: meeting.status, tone: 'info' }
   const processing = meeting.status === 'processing' || meeting.status === 'executing'
   const awaiting = meeting.status === 'awaiting_approval'
+  const counts = [
+    meeting.decision_count ? `${meeting.decision_count} decision${meeting.decision_count === 1 ? '' : 's'}` : '',
+    meeting.risk_count ? `${meeting.risk_count} risk${meeting.risk_count === 1 ? '' : 's'}` : '',
+  ].filter(Boolean).join(', ')
+  const when = [meetingWhen(meeting.date), meeting.duration_minutes ? duration(meeting.duration_minutes, meeting.duration_estimated) : '', meeting.department].filter(Boolean).join(', ')
   return (
-    <button onClick={onOpen} className="bento w-full text-left p-6 hover:shadow-float hover:-translate-y-0.5 transition-all anim-fade-up group">
-      <div className="flex items-start gap-4">
-        <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
+    <button onClick={onOpen} className="w-full text-left px-4 py-3 hover:bg-surface-container-low transition-colors group block">
+      <div className="grid grid-cols-[2rem_minmax(0,1fr)_auto] md:grid-cols-[2rem_minmax(0,1fr)_7rem_auto] items-center gap-x-4">
+        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
           processing ? 'bg-coral-wash text-coral' : awaiting ? 'bg-pending-bg text-pending' : meeting.status === 'failed' ? 'bg-overdue-bg text-overdue'
             : meeting.status === 'cancelled' ? 'bg-surface-container text-ink-2' : 'bg-forest-soft text-forest'}`}>
-          <Icon name={STATUS_ICON[meeting.status] || 'description'} className={processing ? 'anim-spin' : ''} />
+          <Icon name={STATUS_ICON[meeting.status] || 'description'} size={18} className={processing ? 'anim-spin' : ''} />
         </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2 mb-1.5">
-            {meeting.department && <Chip tone="outline">{meeting.department}</Chip>}
-            <Chip tone={st.tone} dot pulse={st.pulse}>{meeting.status === 'processing' ? 'Processing pipeline' : st.label}</Chip>
-            {meeting.source === 'extension' && <Chip tone="info"><Icon name="extension" size={12} />Captured live</Chip>}
-            <span className="text-body-sm text-ink-2">{meetingWhen(meeting.date)}{meeting.duration_minutes ? ` · ${duration(meeting.duration_minutes, meeting.duration_estimated)}` : ''}</span>
-          </div>
-          <p className="text-headline-sm text-ink group-hover:text-coral-deep transition-colors">{meeting.title}</p>
-        </div>
-        {meeting.participant_names && meeting.participant_names.length > 0 && (
-          <div className="hidden md:flex items-center gap-2 shrink-0" title={meeting.participant_names.join(', ')}>
-            <AvatarStack names={meeting.participant_names} max={4} size={30} />
-            <span className="text-[12px] text-ink-2">{meeting.participant_names.length} people</span>
-          </div>
-        )}
-        <div className="hidden sm:flex flex-col items-end gap-1 shrink-0 text-right">
-          <p className="text-label-lg text-ink">{meeting.task_count} task{meeting.task_count === 1 ? '' : 's'}</p>
-          <p className="text-body-sm text-ink-2">
-            {meeting.decision_count ? `${meeting.decision_count} decision${meeting.decision_count === 1 ? '' : 's'}` : ''}
-            {meeting.decision_count && meeting.risk_count ? ' · ' : ''}
-            {meeting.risk_count ? `${meeting.risk_count} risk${meeting.risk_count === 1 ? '' : 's'}` : ''}
+        <div className="min-w-0">
+          <p className="text-label-lg text-ink truncate group-hover:text-coral-deep transition-colors">{meeting.title}</p>
+          <p className="text-body-sm text-ink-2 truncate">
+            {when}{meeting.source === 'extension' ? (when ? ', captured live' : 'Captured live') : ''}
           </p>
         </div>
-        <Icon name="chevron_right" className="text-ink-3 self-center hidden sm:block" />
+        <div className="hidden md:block text-right" title={meeting.participant_names?.join(', ')}>
+          <p className="text-label-md text-ink">{meeting.task_count} task{meeting.task_count === 1 ? '' : 's'}</p>
+          {counts && <p className="text-[12px] text-ink-2 truncate">{counts}</p>}
+        </div>
+        <div className="flex items-center gap-2 justify-end">
+          {meeting.participant_names && meeting.participant_names.length > 0 && (
+            <span className="hidden lg:flex"><AvatarStack names={meeting.participant_names} max={3} size={24} /></span>
+          )}
+          <Chip tone={st.tone} dot pulse={st.pulse}>{meeting.status === 'processing' ? 'Processing pipeline' : st.label}</Chip>
+          {(meeting.open_risk_count ?? 0) > 0 && <Chip tone="overdue"><Icon name="report" size={12} />{meeting.open_risk_count} open risk{meeting.open_risk_count === 1 ? '' : 's'}</Chip>}
+          <Icon name="chevron_right" size={18} className="text-ink-3 hidden sm:block" />
+        </div>
       </div>
 
       {awaiting && (
-        <div className="mt-5 pt-4 border-t border-surface-container flex items-center justify-between gap-4">
-          <span className="text-label-md text-ink flex items-center gap-1.5"><Icon name="how_to_reg" size={16} className="text-pending" />The agent has a plan. Review and approve it to create the tasks.</span>
-          <span className="text-label-md text-coral shrink-0">Review plan</span>
+        <div className="mt-2 pl-12 flex items-center justify-between gap-4">
+          <span className="text-body-sm text-ink-2">The agent has a plan. Review and approve it to create the tasks.</span>
+          <span className="text-label-md text-action-ink shrink-0">Review plan</span>
         </div>
       )}
       {meeting.status === 'cancelled' && (
-        <div className="mt-5 pt-4 border-t border-surface-container text-label-md text-ink-2 flex items-center gap-1.5">
-          <Icon name="block" size={16} />This run was stopped. Open the meeting to retry it.
-        </div>
+        <p className="mt-2 pl-12 text-body-sm text-ink-2">This run was stopped. Open the meeting to retry it.</p>
       )}
       {processing && (
-        <div className="mt-5 pt-4 border-t border-surface-container">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-label-md text-ink flex items-center gap-1.5"><Icon name="smart_toy" size={16} className="text-coral" />
-              {meeting.status === 'executing' ? 'Applying your approved actions' : 'The AI agent is reading the transcript'}</span>
-            <span className="text-label-md text-coral">{meeting.status === 'executing' ? 'almost done' : 'usually 2–3 min'}</span>
+        <div className="mt-2 pl-12">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-body-sm text-ink-2">{meeting.status === 'executing' ? 'Applying your approved actions' : 'The AI agent is reading the transcript'}</span>
+            <span className="text-[12px] text-ink-2">{meeting.status === 'executing' ? 'almost done' : 'usually 2–3 min'}</span>
           </div>
-          <div className="h-1.5 rounded-full bg-subtle overflow-hidden"><div className="h-full w-2/5 rounded-full bg-coral anim-indeterminate" /></div>
+          <div className="h-1 rounded-full bg-subtle overflow-hidden"><div className="h-full w-2/5 rounded-full bg-coral anim-indeterminate" /></div>
         </div>
       )}
       {!processing && !awaiting && (meeting.highlight || (meeting.flagged_count ?? 0) > 0) && (
-        <div className="mt-5 pt-4 border-t border-surface-container flex items-center justify-between gap-4">
+        <div className="mt-2 pl-12 flex items-center justify-between gap-4">
           {meeting.highlight
-            ? <p className="text-body-sm italic text-ink-2 truncate"><span className="text-coral font-bold not-italic mr-1.5">“</span>{meeting.highlight.quote}{meeting.highlight.speaker && <span className="not-italic"> — {meeting.highlight.speaker}</span>}</p>
+            ? <p className="text-body-sm italic text-ink-2 truncate">“{meeting.highlight.quote}”{meeting.highlight.speaker && <span className="not-italic text-ink-3"> {meeting.highlight.speaker}</span>}</p>
             : <span />}
           {(meeting.flagged_count ?? 0) > 0
             ? <Chip tone="pending" className="shrink-0"><Icon name="flag" size={12} />{meeting.flagged_count} to review</Chip>

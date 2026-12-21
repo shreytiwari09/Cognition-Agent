@@ -1,6 +1,8 @@
+import ThemeToggle from '../components/ThemeToggle'
 import { useNavigate } from 'react-router-dom'
 import ChromeExtensionsLink from '../components/ChromeExtensionsLink'
 import DemoButton from '../components/DemoButton'
+import GoldenButton from '../components/GoldenButton'
 import { Avatar, Chip, Icon, Logo, ProgressBar } from '../components/ui'
 import { useDocumentTitle } from '../lib/pageMeta'
 import type { Tone } from '../types'
@@ -8,17 +10,41 @@ import type { Tone } from '../types'
 const EXTENSION_DOWNLOAD_URL = import.meta.env.VITE_EXTENSION_ZIP_URL || '/meetingos-extension.zip'
 
 const STEPS = [
-  { icon: 'mic', title: 'Capture the meeting', text: 'Join a Google Meet with the Chrome extension, or paste any transcript. Speaker names come along.' },
-  { icon: 'hub', title: 'An AI agent works through it', text: 'It looks up your people, terms and open tasks, then plans tasks, owners and deadlines, each backed by a quote. Nothing is saved until you approve the plan.' },
-  { icon: 'insights', title: 'Track what gets done', text: 'Managers approve the AI’s tasks and see who is on track, meeting after meeting.' },
+  { icon: 'mic', title: 'Capture the meeting', text: 'Join a Google Meet with the Chrome extension, or paste any transcript. Speaker names come along.',
+    noteIcon: 'cast', note: 'Works live or via pasted transcript' },
+  { icon: 'hub', title: 'An AI agent works through it', text: 'It looks up your people, terms and open tasks, then plans tasks, owners and deadlines, each backed by a quote. Nothing is saved until you approve the plan.',
+    noteIcon: 'verified_user', note: 'Human approval required before saving' },
+  { icon: 'insights', title: 'Track what gets done', text: 'Managers approve the AI’s tasks and see who is on track, meeting after meeting.',
+    noteIcon: 'task_alt', note: 'Accept, decline, or update progress' },
 ]
 
-const FEATURES = [
-  { icon: 'format_quote', title: 'Evidence on every task', text: 'Each task shows the exact words that created it, so nothing is invented and nobody can say “I never agreed to that”.' },
-  { icon: 'gpp_maybe', title: 'An AI auditor', text: 'Flags a task that contradicts a decision, duplicates, missing follow-ups, and people given work they said they couldn’t do.' },
-  { icon: 'notifications_active', title: 'Early warnings', text: '“Anika completed 6 of 10 tasks from the last 10 meetings.” See who needs a nudge before deadlines slip.' },
-  { icon: 'account_tree', title: 'Built for teams', text: 'Owners, managers and their teams. Everyone sees exactly what they should: no more, no less.' },
+// Wide and narrow cards alternate, so the grid is a 5-column bento
+const FEATURES: { icon: string; title: string; text: string; span: string }[] = [
+  { icon: 'format_quote', title: 'Evidence on every task', text: 'Each task shows the exact words that created it, so nothing is invented and nobody can say “I never agreed to that”.', span: 'md:col-span-3' },
+  { icon: 'gpp_maybe', title: 'An AI auditor', text: 'Flags a task that contradicts a decision, duplicates, missing follow-ups, and people given work they said they couldn’t do.', span: 'md:col-span-2' },
+  { icon: 'notifications_active', title: 'Early warnings', text: '“Anika completed 6 of 10 tasks from the last 10 meetings.” See who needs a nudge before deadlines slip.', span: 'md:col-span-2' },
+  { icon: 'account_tree', title: 'Built for teams', text: 'Owners, managers and their teams. Everyone sees exactly what they should: no more, no less.', span: 'md:col-span-3' },
 ]
+
+// The call to action is the same in the hero and at the bottom of the page
+
+function FeatureExtra({ title }: { title: string }) {
+  if (title === 'Evidence on every task') {
+    return (
+      <div className="mt-4 rounded-tile bg-surface-container-low px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-body-sm italic text-ink">“I can get the BMS webhook retry fix done before the Q3 review.”</p>
+        <span className="font-mono text-[11px] text-done">100% grounded</span>
+      </div>
+    )
+  }
+  if (title === 'An AI auditor') {
+    return <div className="mt-4 flex flex-wrap gap-2"><Chip tone="pending">Duplicate check</Chip><Chip tone="overdue">Conflict alert</Chip></div>
+  }
+  if (title === 'Built for teams') {
+    return <div className="mt-4 flex flex-wrap gap-2"><Chip tone="coral">Owner · Full company</Chip><Chip tone="done">Manager · Own team</Chip><Chip tone="info">Employee · My Work</Chip></div>
+  }
+  return null
+}
 
 const ROLES: { role: string; icon: string; tone: Tone; steps: string[] }[] = [
   { role: 'Owner', icon: 'apartment', tone: 'coral', steps: ['Register your company.', 'Invite your managers with an invite code.', 'Upload meetings or capture them with the extension.', 'Approve AI tasks and watch delivery across teams.'] },
@@ -37,7 +63,6 @@ const INSTALL = [
 function HeroPreview() {
   return (
     <div className="relative">
-      <div className="absolute -inset-6 bg-coral/20 blur-3xl rounded-full" />
       <div className="relative bento p-6 rotate-1">
         <div className="flex items-center justify-between mb-3">
           <Chip tone="pending" dot>Due Friday</Chip>
@@ -83,6 +108,7 @@ export default function LandingPage() {
             ))}
           </nav>
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             <button onClick={() => navigate('/login')} className="btn btn-ghost btn-sm">Sign in</button>
             <button onClick={() => navigate('/login')} className="btn btn-primary btn-sm">Get started</button>
           </div>
@@ -93,16 +119,15 @@ export default function LandingPage() {
         <div>
           <Chip tone="coral" dot className="mb-5">Tool-using AI agent · you approve the plan</Chip>
           <h1 className="text-[40px] sm:text-headline-xl leading-[1.08] font-bold tracking-tight text-ink">
-            Turn meetings into <span className="text-coral">accountable execution</span>.
+            Turn meetings into <span className="text-coral-deep">accountable execution</span>.
           </h1>
           <p className="text-body-lg text-ink-2 mt-5 max-w-lg">
             MeetingOS listens to your Google Meet calls, turns what people committed to into tasks with owners and deadlines,
             and shows managers who is delivering. Every task comes with the exact words it came from.
           </p>
           <div className="flex flex-wrap items-start gap-3 mt-8">
-            <button onClick={() => navigate('/login')} className="btn btn-primary">Register your company<Icon name="arrow_forward" size={18} /></button>
-            <button onClick={() => scrollTo('how')} className="btn btn-outline">See how it works</button>
-            <DemoButton />
+            <GoldenButton onClick={() => navigate('/login')}>Create your workspace<Icon name="arrow_forward" size={18} /></GoldenButton>
+            <DemoButton golden />
           </div>
           <p className="text-body-sm text-ink-3 mt-4">Have an invite code? <button onClick={() => navigate('/login')} className="text-coral-deep font-semibold hover:underline">Join your team</button></p>
         </div>
@@ -114,11 +139,18 @@ export default function LandingPage() {
         <h2 className="text-headline-lg text-ink mt-2 mb-8">From conversation to commitments in three steps</h2>
         <div className="grid md:grid-cols-3 gap-5">
           {STEPS.map((s, i) => (
-            <div key={s.title} className={i === 1 ? 'rounded-bento bg-coral text-white p-7 shadow-coral' : 'bento p-7'}>
-              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-5 ${i === 1 ? 'bg-white/20' : 'bg-coral-wash text-coral'}`}><Icon name={s.icon} /></div>
-              <p className={`text-label-md mb-1 ${i === 1 ? 'text-white/80' : 'text-ink-3'}`}>Step {i + 1}</p>
+            <div key={s.title} className={`flex flex-col ${i === 1 ? 'rounded-bento bg-panel text-white p-7 shadow-float' : 'bento p-7'}`}>
+              <div className="flex items-start justify-between mb-5">
+                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${i === 1 ? 'bg-coral text-white' : 'bg-coral-wash text-coral'}`}><Icon name={s.icon} /></div>
+                <p className={`font-mono text-[12px] ${i === 1 ? 'text-white/60' : 'text-ink-3'}`}>Step {String(i + 1).padStart(2, '0')}</p>
+              </div>
               <p className={`text-headline-sm ${i === 1 ? 'text-white' : 'text-ink'}`}>{s.title}</p>
-              <p className={`text-body-md mt-2 ${i === 1 ? 'text-white/90' : 'text-ink-2'}`}>{s.text}</p>
+              <p className={`text-body-md mt-2 ${i === 1 ? 'text-white/85' : 'text-ink-2'}`}>{s.text}</p>
+              <div className="mt-auto pt-6">
+                <p className={`border-t pt-4 text-body-sm flex items-center gap-2 ${i === 1 ? 'border-white/15 text-white/90' : 'border-black/8 text-ink-2'}`}>
+                  <Icon name={s.noteIcon} size={15} className={i === 1 ? 'text-coral' : 'text-done'} />{s.note}
+                </p>
+              </div>
             </div>
           ))}
         </div>
@@ -127,11 +159,15 @@ export default function LandingPage() {
       <section id="features" className="max-w-6xl mx-auto px-5 py-16 scroll-mt-20">
         <p className="eyebrow text-coral-deep">Why it works</p>
         <h2 className="text-headline-lg text-ink mt-2 mb-8">AI you can actually trust with your team’s work</h2>
-        <div className="grid sm:grid-cols-2 gap-5">
+        <div className="grid md:grid-cols-5 gap-5">
           {FEATURES.map(f => (
-            <div key={f.title} className="bento p-7 flex gap-5">
+            <div key={f.title} className={`bento p-7 flex gap-5 ${f.span}`}>
               <div className="w-12 h-12 rounded-2xl bg-surface-container-low text-coral flex items-center justify-center shrink-0"><Icon name={f.icon} /></div>
-              <div><p className="text-headline-sm text-ink">{f.title}</p><p className="text-body-md text-ink-2 mt-1.5">{f.text}</p></div>
+              <div className="min-w-0">
+                <p className="text-headline-sm text-ink">{f.title}</p>
+                <p className="text-body-md text-ink-2 mt-1.5">{f.text}</p>
+                <FeatureExtra title={f.title} />
+              </div>
             </div>
           ))}
         </div>
@@ -184,9 +220,10 @@ export default function LandingPage() {
           <h2 className="text-headline-lg text-ink">Make your next meeting count</h2>
           <p className="text-body-lg text-ink-2 mt-3 max-w-xl mx-auto">Register your company in under a minute, invite your managers, and let the agent take the notes.</p>
           <div className="flex flex-wrap justify-center gap-3 mt-7">
-            <button onClick={() => navigate('/login')} className="btn btn-primary">Get started free<Icon name="arrow_forward" size={18} /></button>
-            <button onClick={() => navigate('/login')} className="btn btn-outline">I have an invite code</button>
+            <GoldenButton onClick={() => navigate('/login')}>Create your workspace<Icon name="arrow_forward" size={18} /></GoldenButton>
+            <DemoButton golden className="items-center" />
           </div>
+          <p className="text-body-sm text-ink-3 mt-5">Already have an invite code? <button onClick={() => navigate('/login')} className="text-coral-deep font-semibold hover:underline">Join your team</button></p>
         </div>
       </section>
 

@@ -34,7 +34,7 @@ class PlannedAction(BaseModel):
     deadline_text: str = Field("not specified", description="Deadline as YYYY-MM-DD when it is relative or tied to a company event with a known date "
                                                                   "(meeting date is the reference); otherwise as said, or 'not specified'")
     reason: str = Field(max_length=300, description="One or two sentences on why this action was chosen, naming what you looked up")
-    knowledge_used: list[str] = Field(default_factory=list, description="Company terms you looked up and relied on")
+    knowledge_used: list[str] = Field(default_factory=list, description="Company terms (from the knowledge list in the prompt or from a lookup) whose meaning this action relies on")
 
 
 class ActionPlan(BaseModel):
@@ -49,6 +49,7 @@ class ActionEdits(BaseModel):
     description: str | None = None
     owner_uid: str | None = None
     deadline: str | None = Field(None, description="ISO date, YYYY-MM-DD")
+    as_task: bool | None = Field(None, description="Turn a risk or decision into a task (so it can have an owner and a deadline)")
 
 
 class ApprovalDecision(BaseModel):

@@ -27,15 +27,15 @@ router = APIRouter(prefix="/meetings", tags=["meetings"])
 
 
 class ParticipantInput(BaseModel):
-    name: str
-    role: str = "employee"
-    department: str = "General"
+    name: str = Field(max_length=120)
+    role: str = Field("employee", max_length=40)
+    department: str = Field("General", max_length=80)
 
 class TranscriptUpload(BaseModel):
-    title: str = "Untitled Meeting"
-    department: str = "General"
-    participants: List[ParticipantInput]
-    transcript: str = Field(min_length=20)
+    title: str = Field("Untitled Meeting", max_length=200)
+    department: str = Field("General", max_length=80)
+    participants: List[ParticipantInput] = Field(max_length=100)
+    transcript: str = Field(min_length=20, max_length=400_000)   # the agent's own limit; a bigger text would not fit a Firestore document anyway
     team_manager_id: str | None = None   # owners may assign the meeting to a manager's team
     duration_minutes: int | None = Field(None, ge=1, le=600)   # the extension measures this
     meeting_date: str | None = None   # YYYY-MM-DD, the day it was held; spoken deadlines are worked out from it
@@ -46,6 +46,7 @@ class TaskCreate(BaseModel):
     assignee: str = Field(min_length=1, max_length=80)          # a team member's name or uid
     deadline: str = Field('', max_length=60)                    # ISO date or words like "next Friday"
     evidence_quote: str = Field('', max_length=500)
+    risk_index: int | None = Field(None, ge=0, le=500)         # the risk this task was made to deal with
 
 WORDS_PER_MINUTE = 140   # typical speaking rate, used to estimate a pasted meeting's length
 
@@ -55,6 +56,12 @@ CHAT_HISTORY_TURN_CHARS = 2000   # longer turns are shortened to this
 class ChatTurn(BaseModel):
     role: Literal['user', 'ai']
     content: str = Field(max_length=20000)
+
+class RiskUpdate(BaseModel):
+    status: Literal['open', 'mitigating', 'resolved'] | None = None
+    owner_uid: str | None = Field(None, max_length=128)   # "" clears the owner
+    note: str | None = Field(None, max_length=300)
+
 
 class ChatMessage(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
@@ -349,6 +356,7 @@ def get_all_meetings(user: dict = Depends(get_current_user)):
             'teamManagerId': m.get('teamManagerId'),
             'decision_count': len(m.get('decisions') or []),
             'risk_count': len(m.get('risks') or []),
+            'open_risk_count': sum(1 for r in (m.get('risks') or []) if r.get('status', 'open') != 'resolved'),
             'flagged_count': m.get('flagged_count', 0),
             'participant_count': len(m.get('participantUids') or []),
             'highlight': _highlight(m),
@@ -431,6 +439,8 @@ def add_task(meeting_id: str, data: TaskCreate, user: dict = Depends(require_rol
         'evidence_quote': data.evidence_quote.strip(), 'speaker': '', 'escalated_to': None,
         'acceptance': 'pending', 'source': 'manual', 'createdBy': user.get('name', ''), 'createdAt': now,
     }
+    if data.risk_index is not None and data.risk_index < len(meeting.get('risks') or []):
+        task['risk_index'] = data.risk_index   # finishing this task resolves that risk
     db.collection('tasks').document(task_id).set(task)
     db.collection('meetings').document(meeting_id).update({'memberUids': admin_firestore.ArrayUnion([member['uid']])})
     _log(meeting_id, f"{user.get('name') or 'Reviewer'} (Human)", f"Added task '{task['title']}' for {member.get('name')}")
@@ -489,19 +499,100 @@ def regenerate_summary(meeting_id: str, background_tasks: BackgroundTasks,
     return {'meeting_id': meeting_id, 'status': 'regenerating', 'message': 'Summary Agent is regenerating the MoM...'}
 
 
+@router.patch("/{meeting_id}/risks/{index}")
+def update_risk(meeting_id: str, index: int, data: RiskUpdate, user: dict = Depends(require_role('pm', 'manager'))):
+    """Owners and the team's manager act on a risk raised in a meeting: give it an owner, mark it mitigating or resolved."""
+    doc, _ = _get_meeting(meeting_id, user, need_full=True)
+    risks = list(doc.to_dict().get('risks') or [])
+    if not 0 <= index < len(risks):
+        raise HTTPException(status_code=404, detail="Risk not found")
+    risk, now = dict(risks[index]), datetime.now(timezone.utc).isoformat()
+    if data.owner_uid is not None:
+        if data.owner_uid == '':
+            risk.pop('owner_uid', None); risk.pop('owner_name', None)
+        else:
+            member = db.collection('users').document(data.owner_uid).get()
+            if not member.exists or member.to_dict().get('companyId') != user['companyId']:
+                raise HTTPException(status_code=400, detail="Pick someone from your company")
+            risk['owner_uid'], risk['owner_name'] = data.owner_uid, member.to_dict().get('name', '')
+    if data.status is not None:
+        risk['status'] = data.status
+        if data.status == 'resolved':
+            risk['resolved_by'], risk['resolved_at'] = user.get('name', ''), now
+        else:
+            risk.pop('resolved_by', None); risk.pop('resolved_at', None)
+    if data.note is not None:
+        risk['note'] = data.note.strip()
+    risk['updated_by'], risk['updated_at'] = user.get('name', ''), now
+    risks[index] = risk
+    db.collection('meetings').document(meeting_id).update({'risks': risks})
+    bits = [f"status {risk.get('status', 'open')}" if data.status else '', f"owner {risk.get('owner_name') or 'none'}" if data.owner_uid is not None else '']
+    _log(meeting_id, f"{user.get('name') or 'Reviewer'} (Human)", f"Risk '{risk.get('title', '')}': " + ', '.join(b for b in bits if b))
+    return {'index': index, 'risk': risk}
+
+
+CHAT_RECORD_MAX_TASKS = 60
+CHAT_RECORD_MAX_CHARS = 9000
+
+
+def _chat_record(meeting_id: str, m: dict, user: dict) -> str:
+    """What the app itself knows about the meeting: who the tasks went to, deadlines, progress, decisions, risks and the minutes.
+    The chat answers who-owns-what from this, and what-was-said from the transcript."""
+    def line(*parts) -> str:
+        return " | ".join(str(p) for p in parts if p not in (None, ""))
+
+    out: list[str] = [line(f"Meeting: {m.get('title') or 'Untitled'}", f"status: {m.get('status')}", f"department: {m.get('department')}")]
+    names = [p.to_dict().get('name') for p in db.collection('meetings').document(meeting_id).collection('participants').stream()]
+    if any(names):
+        out.append("Participants: " + ", ".join(n for n in names if n))
+    if m.get('mom'):
+        out += ["", "Minutes:", str(m['mom'])[:3000]]
+
+    raw = db.collection('tasks').where('meeting_id', '==', meeting_id).where('companyId', '==', user['companyId']).stream()
+    tasks = [t.to_dict() for t in raw]
+    if tasks:
+        out += ["", "Tasks saved from this meeting (these are the real assignments):"]
+        for t in tasks[:CHAT_RECORD_MAX_TASKS]:
+            due = deadline_of(t)
+            last = (t.get('updates') or [])[-1:] or []
+            out.append("- " + line(t.get('title'), f"owner: {(t.get('assigned_to') or 'unassigned').title()}",
+                                   f"due: {due.isoformat() if due else (t.get('deadline_text') or 'no deadline')}",
+                                   f"status: {t.get('status') or 'pending'}", f"accepted: {t.get('acceptance') or 'pending'}",
+                                   f"progress: {t['progress']}%" if t.get('progress') else "",
+                                   f"latest note: {str(last[0].get('note') or last[0].get('text') or '')[:160]}" if last else ""))
+    plan = m.get('plan') or {}
+    if m.get('status') == 'awaiting_approval' and plan.get('actions'):
+        out += ["", "Proposed by the agent, NOT yet approved or saved:"]
+        for a in plan['actions'][:CHAT_RECORD_MAX_TASKS]:
+            out.append("- " + line(a.get('title'), a.get('item_type'), a.get('kind'), f"owner: {a.get('owner_name') or 'none'}",
+                                   f"due: {a.get('deadline') or a.get('deadline_text') or 'none'}"))
+    for label, key in (("Decisions", 'decisions'), ("Risks", 'risks')):
+        items = m.get(key) or []
+        if items:
+            out += ["", f"{label} recorded:"]
+            out += ["- " + line(i.get('title'), i.get('description'), f"severity: {i['severity']}" if i.get('severity') else "",
+                                f"mitigation: {i['mitigation']}" if i.get('mitigation') else "") for i in items[:30]]
+    return "\n".join(out)[:CHAT_RECORD_MAX_CHARS]
+
+
 @router.post("/{meeting_id}/chat")
 def chat_meeting(meeting_id: str, payload: ChatMessage, user: dict = Depends(require_role('pm', 'manager'))):
     doc, _ = _get_meeting(meeting_id, user, need_full=True)
-    transcript = doc.to_dict().get('transcript', '')
+    m = doc.to_dict()
+    transcript = m.get('transcript', '')
     if not transcript:
         raise HTTPException(status_code=400, detail="No transcript available")
 
-    system_prompt = f"""You are an AI assistant helping a user understand a meeting transcript.
-Answer the user's question based ONLY on the transcript provided below.
-If the answer cannot be found in the transcript, say "I cannot find the answer in the transcript."
-Earlier messages only show what the latest question refers to; the transcript is the only source of facts.
+    system_prompt = f"""You are an AI assistant helping a user understand one meeting.
+You have two sources, both given below as data:
+- the meeting record: the tasks that were saved (with owner, deadline, status and progress), decisions, risks and minutes. Use it for who owns what, due dates and current progress.
+- the transcript: what people actually said. Use it for what was discussed, who said what, and the reasons behind things.
+Answer ONLY from these two sources. If the answer is in neither, say "I cannot find the answer in this meeting's transcript or records."
+Earlier messages only show what the latest question refers to; the two sources are the only source of facts.
 
 {DATA_RULE}
+
+{wrap_untrusted('meeting_record', _chat_record(meeting_id, m, user))}
 
 {wrap_untrusted('transcript', truncate_transcript(transcript))}
 """

@@ -152,6 +152,68 @@ def test_notifications_for_employee_and_manager():
     assert {'review', 'meeting'} <= kinds
 
 
+def test_an_escalated_task_and_a_finished_task_notify_the_manager(fake_db):
+    as_user(ANIKA)
+    assert client.patch('/tasks/t1/status', json={'status': 'escalated'}).status_code == 200
+    as_user(MGR)
+    item = next(i for i in client.get('/notifications').json()['items'] if i['kind'] == 'escalated')
+    assert item['id'] == 'escalated:t1' and item['severity'] == 'critical' and 'escalated' in item['body'] and item['link'].startswith('/meeting/')
+    as_user(ANIKA)   # the assignee does not get told about her own escalation
+    assert not any(i['kind'] == 'escalated' for i in client.get('/notifications').json()['items'])
+    assert client.patch('/tasks/t1/status', json={'status': 'done'}).status_code == 200
+    as_user(MGR)
+    kinds = [i['kind'] for i in client.get('/notifications').json()['items']]
+    assert 'done' in kinds and 'escalated' not in kinds   # once finished it is no longer an escalation
+
+
+def test_a_risk_is_an_alert_until_the_manager_acts_on_it(fake_db):
+    fake_db.data['meetings/m1']['risks'] = [{'title': 'Sensor noise', 'description': 'No owner', 'severity': 'high'},
+                                            {'title': 'Vendor slip', 'description': 'x', 'severity': 'low'}]
+    as_user(MGR)
+    items = {i['id']: i for i in client.get('/notifications').json()['items'] if i['kind'] == 'risk'}
+    assert items['risk:m1:0']['severity'] == 'critical' and 'needs an owner' in items['risk:m1:0']['body'] and items['risk:m1:1']['severity'] == 'warning'
+    as_user(ANIKA)   # an employee is not told about the manager's risks
+    assert not any(i['kind'] == 'risk' for i in client.get('/notifications').json()['items'])
+    assert client.patch('/meetings/m1/risks/0', json={'status': 'mitigating'}).status_code == 403
+
+    as_user(MGR)
+    r = client.patch('/meetings/m1/risks/0', json={'owner_uid': 'rahul', 'status': 'mitigating', 'note': 'Hardware team is on it'})
+    assert r.status_code == 200 and r.json()['risk']['owner_name'] == 'Rahul Verma'
+    assert fake_db.data['meetings/m1']['risks'][0]['status'] == 'mitigating' and fake_db.data['meetings/m1']['risks'][1].get('status') is None
+    body = next(i['body'] for i in client.get('/notifications').json()['items'] if i['id'] == 'risk:m1:0')
+    assert 'being handled' in body
+    assert client.patch('/meetings/m1/risks/0', json={'status': 'resolved'}).status_code == 200
+    assert 'risk:m1:0' not in [i['id'] for i in client.get('/notifications').json()['items']]   # resolved: off the bell
+    assert client.patch('/meetings/m1/risks/5', json={'status': 'resolved'}).status_code == 404
+    assert client.patch('/meetings/m1/risks/1', json={'owner_uid': 'stranger'}).status_code == 400
+    assert client.get('/meetings/m1').json()['risks'][0]['resolved_by'] == 'Alan Alpha'
+
+
+def test_finishing_the_task_made_for_a_risk_resolves_the_risk_and_reopening_it_brings_the_risk_back(fake_db):
+    fake_db.data['meetings/m1']['risks'] = [{'title': 'Sensor noise', 'description': 'No owner', 'severity': 'medium', 'status': 'mitigating'},
+                                            {'title': 'Vendor slip', 'description': 'x', 'status': 'mitigating'}]
+    as_user(MGR)
+    r = client.post('/meetings/m1/tasks', json={'title': 'Mitigate: Sensor noise', 'assignee': 'Anika Rao', 'deadline': '2026-12-30', 'risk_index': 0})
+    assert r.status_code == 200 and fake_db.data[f"tasks/{r.json()['id']}"]['risk_index'] == 0
+    tid = r.json()['id']
+    as_user(ANIKA)
+    assert client.patch(f'/tasks/{tid}/status', json={'status': 'done'}).status_code == 200
+    risks = fake_db.data['meetings/m1']['risks']
+    assert risks[0]['status'] == 'resolved' and 'Anika Rao' in risks[0]['resolved_by'] and risks[1]['status'] == 'mitigating'
+    assert client.patch(f'/tasks/{tid}/status', json={'status': 'in_progress'}).status_code == 200
+    assert fake_db.data['meetings/m1']['risks'][0]['status'] == 'mitigating'
+    assert client.patch(f'/tasks/{tid}/progress', json={'progress': 100}).status_code == 200   # finishing by progress counts too
+    assert fake_db.data['meetings/m1']['risks'][0]['status'] == 'resolved'
+
+
+def test_a_task_named_after_a_risk_still_resolves_it_without_a_stored_link(fake_db):
+    fake_db.data['meetings/m1']['risks'] = [{'title': 'Sensor noise', 'status': 'mitigating'}]
+    fake_db.data['tasks/t1']['title'] = 'Mitigate: Sensor noise'
+    as_user(ANIKA)
+    assert client.patch('/tasks/t1/status', json={'status': 'done'}).status_code == 200
+    assert fake_db.data['meetings/m1']['risks'][0]['status'] == 'resolved'
+
+
 def test_a_plan_waiting_for_approval_notifies_the_uploader_and_the_team_manager(fake_db):
     fake_db.data['meetings/m2'] = {'companyId': CO, 'status': 'awaiting_approval', 'teamManagerId': 'mgrA', 'uploadedBy': 'owner',
                                    'title': 'Roadmap', 'date': NOW - timedelta(days=20), 'transcript': 'x', 'memberUids': ['anika'], 'run': {}}

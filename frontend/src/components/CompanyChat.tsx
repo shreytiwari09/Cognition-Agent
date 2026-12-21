@@ -142,7 +142,7 @@ export default function CompanyChat() {
         </div>
       )}
       <button onClick={() => setIsOpen(!isOpen)}
-              className="relative h-12 pl-4 pr-5 rounded-full bg-panel text-white flex items-center gap-2 shadow-float hover:-translate-y-0.5 transition-transform">
+              className="relative h-12 pl-4 pr-5 rounded-full bg-panel text-white flex items-center gap-2 shadow-float ring-1 ring-(--color-line-strong) hover:bg-panel-hover transition-colors">
         <span className="icon" style={{ fontSize: 20 }}>{isOpen ? 'close' : 'chat'}</span>
         <span className="text-label-lg">{isOpen ? 'Close' : 'Team chat'}</span>
         {!isOpen && unread > 0 && (

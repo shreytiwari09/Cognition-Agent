@@ -1,22 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import TaskCard from '../components/TaskCard'
 import AgentRunSection from '../components/agent/AgentRunSection'
-import { Markdown } from '../components/Minutes'
-import { parseSections } from '../lib/minutes'
-import { addMeetingTask, chatMeeting, getCompanyTeam, getMeeting, reassignTask, regenerateSummary, validateTask } from '../api'
+import { addMeetingTask, getCompanyTeam, getMeeting, reassignTask, updateTaskStatus, validateTask } from '../api'
 import { detailMessage, detailText } from '../lib/errors'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { AvatarStack, Chip, EmptyState, EvidenceQuote, Icon, Loading, Segmented } from '../components/ui'
 import { useDocumentTitle, usePageMeta } from '../lib/pageMeta'
 import PipelineCard from '../components/PipelineCard'
-import Transcript from '../components/Transcript'
+import RiskList from '../components/RiskList'
+import { ChatPanel } from '../components/MeetingChatPanel'
 import { MEETING_STATUS, SEVERITY, dateTime, duration, meetingWhen } from '../lib/format'
-import type { Audit, ChatTurn, MeetingDetailData, MeetingStatus, NewTaskInput, Risk, RiskSeverity, Task, TaskEdits, TeamMember, Tone } from '../types'
+import type { Audit, MeetingDetailData, MeetingStatus, NewTaskInput, Risk, RiskSeverity, Task, TaskEdits, TeamMember, Tone } from '../types'
 
-type Tab = 'tasks' | 'summary' | 'transcript' | 'logs'
+type Tab = 'tasks' | 'logs'   // minutes and transcript live on the Meetings page
 type TaskFilter = 'all' | 'review' | 'open' | 'done'
 
 // Statuses that show the live agent run panel at the top of the page
@@ -58,7 +57,7 @@ function EfficiencyCard({ tasks }: { tasks: Task[] }) {
       <div className="flex items-center gap-5 mt-4">
         <div className="relative w-20 h-20 shrink-0">
           <svg viewBox="0 0 80 80" className="w-20 h-20 -rotate-90">
-            <circle cx="40" cy="40" r="34" fill="none" stroke="#ebe9e1" strokeWidth="8" />
+            <circle cx="40" cy="40" r="34" fill="none" style={{ stroke: 'var(--color-subtle)' }} strokeWidth="8" />
             <circle cx="40" cy="40" r="34" fill="none" stroke={color} strokeWidth="8" strokeLinecap="round" strokeDasharray={`${score * 2.136} 213.6`} />
           </svg>
           <span className="absolute inset-0 flex items-center justify-center text-headline-md text-ink">{tasks.length ? score : '—'}</span>
@@ -102,7 +101,7 @@ function InsightList({ title, icon, items, tone, empty }: {
             <div key={i} className="tile p-4">
               <div className="flex items-start justify-between gap-2">
                 <p className="text-label-lg text-ink">{i + 1}. {d.title}</p>
-                {tone === 'risk' && d.severity && <Chip tone={RISK_SEVERITY[d.severity]?.tone} className="uppercase shrink-0">{RISK_SEVERITY[d.severity]?.label} severity</Chip>}
+                {tone === 'risk' && d.severity && <Chip tone={RISK_SEVERITY[d.severity]?.tone} className="shrink-0">{RISK_SEVERITY[d.severity]?.label} severity</Chip>}
               </div>
               {d.description && <p className="text-body-sm text-ink-2 mt-1">{d.description}</p>}
               {tone === 'risk' && d.mitigation && (
@@ -136,7 +135,7 @@ function AuditCard({ audit }: { audit?: Audit | null }) {
             const sev = SEVERITY[f.severity] || SEVERITY.info
             return (
               <div key={i} className="flex gap-3 items-start tile px-4 py-3">
-                <Chip tone={sev.tone} className="mt-0.5 uppercase">{sev.label}</Chip>
+                <Chip tone={sev.tone} className="mt-0.5">{sev.label}</Chip>
                 <div className="min-w-0">
                   {f.task_title && <p className="text-label-md text-ink">{f.task_title}</p>}
                   <p className="text-body-sm text-ink-2">{f.message}{f.source === 'automated' && <span className="text-ink-3"> · automated check</span>}</p>
@@ -214,124 +213,33 @@ function AddTaskForm({ meetingId, teamMembers, onAdded, onCancel }: {
   )
 }
 
-function SummaryTab({ meeting, canReview, onRegenerate, regenerating }: {
-  meeting: MeetingDetailData
-  canReview: boolean
-  onRegenerate: () => void
-  regenerating: boolean
+export { ChatPanel }   // the panel lives in components/MeetingChatPanel; the Meetings list uses it too
+
+// One slim strip instead of five stacked cards: what the meeting produced, the one-line synopsis, and the shortcuts
+function OverviewBar({ meeting, canReview, onMinutes, hasRun, runOpen, onToggleRun }: {
+  meeting: MeetingDetailData; canReview: boolean; onMinutes: () => void; hasRun: boolean; runOpen: boolean; onToggleRun: () => void
 }) {
-  const { toast } = useToast()
-  const structured = meeting.mom && meeting.mom.includes('## ')
-  if (!structured) {
-    return (
-      <EmptyState icon="description" title={meeting.mom ? 'This summary needs an upgrade' : 'No minutes yet'}
-        text={canReview ? 'The Summary agent can write structured Minutes of Meeting from the transcript in about 30 seconds.' : 'Minutes will appear here once a reviewer generates them.'}
-        action={canReview && (
-          <button disabled={regenerating} onClick={onRegenerate} className="btn btn-primary">
-            <Icon name={regenerating ? 'progress_activity' : 'auto_awesome'} size={18} className={regenerating ? 'anim-spin' : ''} />
-            {regenerating ? 'Writing minutes…' : 'Generate Minutes of Meeting'}
-          </button>
-        )} />
-    )
-  }
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex justify-end gap-2">
-        <button className="btn btn-secondary btn-sm" onClick={() => { navigator.clipboard.writeText(meeting.mom ?? ''); toast('Minutes copied', 'success') }}><Icon name="content_copy" size={16} />Copy</button>
-        <button className="btn btn-secondary btn-sm" onClick={() => exportMarkdown(meeting)}><Icon name="download" size={16} />Export .md</button>
-        {canReview && <button disabled={regenerating} className="btn btn-secondary btn-sm" onClick={onRegenerate}><Icon name="refresh" size={16} />{regenerating ? 'Rewriting…' : 'Regenerate'}</button>}
-      </div>
-      {parseSections(meeting.mom).map(s => (
-        <div key={s.title} className="bento p-6">
-          <p className="eyebrow text-coral-deep mb-3">{s.title}</p>
-          <ul className="flex flex-col gap-2"><Markdown lines={s.lines} /></ul>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-export function ChatPanel({ meetingId, onClose, autoFocus }: { meetingId: string; onClose?: () => void; autoFocus?: boolean }) {
-  // onClose closes the panel (desktop column or mobile drawer)
-  // `skip` marks what is shown but never sent back as history: the greeting, and a failed question with its error
-  const [messages, setMessages] = useState<(ChatTurn & { skip?: boolean })[]>([{ role: 'ai', content: 'Ask me anything about this meeting. I only answer from the transcript.', skip: true }])
-  const [input, setInput] = useState('')
-  const [loading, setLoading] = useState(false)
-  const endRef = useRef<HTMLDivElement>(null)
-  const SUGGESTIONS = ['What did everyone commit to?', 'Were there any objections?', 'Which deadlines were mentioned?']
-
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [messages])
-
-  async function send(text?: string) {
-    const q = (text ?? input).trim()
-    if (!q || loading) return
-    const history = messages.filter(m => !m.skip).slice(-6).map(({ role, content }) => ({ role, content }))
-    setMessages(prev => [...prev, { role: 'user', content: q }])
-    setInput('')
-    setLoading(true)
-    try {
-      const res = await chatMeeting(meetingId, { message: q, history })
-      setMessages(prev => [...prev, { role: 'ai', content: res.data.response }])
-    } catch {
-      setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], skip: true }, { role: 'ai', content: 'Sorry, I could not answer that. Please try again.', skip: true }])
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <div className="bento p-5 flex flex-col max-h-160">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-full bg-coral text-white flex items-center justify-center"><Icon name="auto_awesome" size={18} /></div>
-          <div>
-            <p className="text-label-lg text-ink">Ask your meeting</p>
-            <p className="text-[11px] text-ink-2">Grounded in the transcript</p>
-          </div>
-        </div>
-        {onClose && <button onClick={onClose} className="btn btn-ghost btn-sm" aria-label="Close"><Icon name="close" size={18} /></button>}
-      </div>
-      <div className="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-3 py-2 min-h-40">
-        {messages.map((m, i) => (
-          <div key={i} className={`max-w-[88%] px-4 py-2.5 text-body-sm leading-relaxed ${
-            m.role === 'user' ? 'self-end bg-coral text-white rounded-2xl rounded-br-md' : 'self-start bg-surface-container-low text-ink rounded-2xl rounded-bl-md'}`}>
-            {m.content}
-          </div>
-        ))}
-        {loading && <div className="self-start bg-surface-container-low rounded-2xl px-4 py-3 flex gap-1">{[0, 1, 2].map(i => <span key={i} className="w-1.5 h-1.5 rounded-full bg-ink-3 anim-pulse" style={{ animationDelay: `${i * 0.2}s` }} />)}</div>}
-        <div ref={endRef} />
-      </div>
-      {messages.length === 1 && (
-        <div className="flex flex-wrap gap-1.5 mb-3">
-          {SUGGESTIONS.map(s => <button key={s} onClick={() => send(s)} className="rounded-full bg-surface-container-low hover:bg-surface-container px-3 py-1.5 text-[12px] text-ink-2">{s}</button>)}
-        </div>
-      )}
-      <form onSubmit={e => { e.preventDefault(); send() }} className="relative">
-        <input autoFocus={autoFocus} className="field pr-12" value={input} onChange={e => setInput(e.target.value)} placeholder="Ask anything about this meeting…" />
-        <button type="submit" disabled={!input.trim() || loading} className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-coral text-white flex items-center justify-center disabled:opacity-40">
-          <Icon name="arrow_upward" size={18} />
-        </button>
-      </form>
-    </div>
-  )
-}
-
-function SynopsisCard({ meeting, onSummary, reviewer }: { meeting: MeetingDetailData; onSummary: () => void; reviewer: boolean }) {
+  const openRisks = meeting.risks.filter(r => (r.status ?? 'open') !== 'resolved').length
+  const escalated = meeting.tasks.filter(t => t.status === 'escalated').length
+  const findings = meeting.audit?.findings?.length ?? 0
   const text = meeting.validation_summary || meeting.audit?.summary
-  if (!text && !meeting.mom) return null
   return (
-    <div className="rounded-bento bg-panel text-white p-6">
-      <div className="flex items-center justify-between mb-2">
-        <p className="eyebrow text-mint">{reviewer ? 'Reviewer synopsis' : 'Meeting synopsis'}</p>
-        <Icon name="summarize" size={18} className="text-ink-3" />
-      </div>
-      <p className="text-body-md text-[#e4e1e6] leading-relaxed">{text || 'The Minutes of Meeting are ready to read.'}</p>
-      {meeting.mom && (
-        <div className="flex gap-2 mt-4">
-          <button onClick={onSummary} className="btn btn-sm bg-white/15 text-white hover:bg-white/25">Read minutes</button>
-          <button onClick={() => exportMarkdown(meeting)} className="btn btn-sm bg-white/15 text-white hover:bg-white/25"><Icon name="download" size={14} />Export</button>
+    <div className="bento px-5 py-4 flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <Chip tone="info">{meeting.tasks.length} task{meeting.tasks.length === 1 ? '' : 's'}</Chip>
+        {escalated > 0 && <Chip tone="escalated"><Icon name="flag" size={12} />{escalated} escalated</Chip>}
+        {openRisks > 0
+          ? <Chip tone="overdue"><Icon name="report" size={12} />{openRisks} open risk{openRisks === 1 ? '' : 's'}</Chip>
+          : meeting.risks.length > 0 && <Chip tone="done"><Icon name="check" size={12} />Risks handled</Chip>}
+        {meeting.decisions.length > 0 && <Chip tone="done">{meeting.decisions.length} decision{meeting.decisions.length === 1 ? '' : 's'}</Chip>}
+        {canReview && meeting.audit && <Chip tone={meeting.audit.passed ? 'done' : 'pending'}>{meeting.audit.passed ? 'Audit passed' : `${findings} audit finding${findings === 1 ? '' : 's'}`}</Chip>}
+        <div className="ml-auto flex flex-wrap gap-2">
+          {meeting.mom && <button type="button" onClick={onMinutes} className="btn btn-secondary btn-sm"><Icon name="summarize" size={16} />Read minutes</button>}
+          {meeting.mom && <button type="button" onClick={() => exportMarkdown(meeting)} className="btn btn-outline btn-sm"><Icon name="download" size={16} />Export</button>}
+          {hasRun && <button type="button" onClick={onToggleRun} aria-expanded={runOpen} className="btn btn-ghost btn-sm"><Icon name={runOpen ? 'expand_less' : 'expand_more'} size={16} />{runOpen ? 'Hide agent run' : 'Agent run'}</button>}
         </div>
-      )}
+      </div>
+      {text && <p className="text-body-sm text-ink-2 line-clamp-2">{text}</p>}
     </div>
   )
 }
@@ -339,6 +247,10 @@ function SynopsisCard({ meeting, onSummary, reviewer }: { meeting: MeetingDetail
 export default function MeetingDetail() {
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const focusTask = params.get('task')   // a notification or a link pointed at one task
+  const [flash, setFlash] = useState('')
+  const [runOpen, setRunOpen] = useState(false)
   const { toast } = useToast()
   const { userProfile } = useAuth()
   const isStaff = userProfile?.role !== 'employee'
@@ -348,7 +260,6 @@ export default function MeetingDetail() {
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all')
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [regenerating, setRegenerating] = useState(false)
   const [chatDrawer, setChatDrawer] = useState(false)
   const [chatOpen, setChatOpen] = useState(true)
   const [adding, setAdding] = useState(false)
@@ -398,6 +309,16 @@ export default function MeetingDetail() {
     }
   }
 
+  async function handleSendBack(taskId: string) {
+    try {
+      await updateTaskStatus(taskId, { status: 'in_progress' })
+      toast('Escalation cleared. The task is back with its owner.', 'success')
+      fetchMeeting()
+    } catch (err) {
+      toast(detailMessage(err, 'Could not send the task back'), 'error')
+    }
+  }
+
   async function handleReassign(taskId: string, uid: string) {
     try {
       await reassignTask(taskId, uid)
@@ -409,28 +330,6 @@ export default function MeetingDetail() {
     }
   }
 
-  async function handleRegenerate() {
-    setRegenerating(true)
-    toast('The Summary agent is writing the minutes…', 'info', 6000)
-    try {
-      await regenerateSummary(id)
-      const started = Date.now()
-      const poll = setInterval(async () => {
-        try {
-          const res = await getMeeting(id)
-          if ((res.data.mom || '').includes('## ') && res.data.mom !== meeting?.mom) {
-            clearInterval(poll); setMeeting(res.data); setRegenerating(false); toast('Minutes of Meeting ready', 'success')
-          } else if (Date.now() - started > 120000) {
-            clearInterval(poll); setRegenerating(false); fetchMeeting()
-          }
-        } catch { /* keep polling */ }
-      }, 5000)
-    } catch {
-      setRegenerating(false)
-      toast('Could not start the Summary agent', 'error')
-    }
-  }
-
   const tasks = useMemo(() => {
     const all = meeting?.tasks || []
     if (taskFilter === 'review') return all.filter(t => t.needs_review && t.validated === 'pending')
@@ -438,6 +337,20 @@ export default function MeetingDetail() {
     if (taskFilter === 'done') return all.filter(t => t.status === 'done')
     return all
   }, [meeting, taskFilter])
+  const sortedTasks = useMemo(() => [...tasks].sort((a, b) => Number(b.status === 'escalated') - Number(a.status === 'escalated')), [tasks])   // escalations first
+
+  // A link or notification can point at one task: show the tasks, scroll to it and flash it
+  const loaded = !!meeting
+  useEffect(() => {
+    if (!focusTask || !loaded) return
+    setTab('tasks'); setTaskFilter('all')
+    const go = setTimeout(() => {
+      document.getElementById(`task-${focusTask}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      setFlash(focusTask)
+    }, 120)
+    const off = setTimeout(() => setFlash(''), 3000)
+    return () => { clearTimeout(go); clearTimeout(off) }
+  }, [focusTask, loaded])
 
   if (loading) return <Loading label="Loading meeting…" />
   if (!meeting) {
@@ -450,9 +363,9 @@ export default function MeetingDetail() {
   const reviewCount = meeting.tasks.filter(t => t.needs_review && t.validated === 'pending').length
   const tabs: { value: Tab; label: string; count?: number }[] = [
     { value: 'tasks', label: 'Tasks', count: meeting.tasks.length },
-    { value: 'summary', label: 'Summary' },
-    ...(canReview ? [{ value: 'transcript' as const, label: 'Transcript' }, { value: 'logs' as const, label: 'Agent logs', count: meeting.logs.length }] : []),
+    ...(canReview ? [{ value: 'logs' as const, label: 'Agent logs', count: meeting.logs.length }] : []),
   ]
+  const readMinutes = () => navigate(`/meetings?open=minutes:${id}`)
 
   return (
     <div>
@@ -476,7 +389,6 @@ export default function MeetingDetail() {
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button onClick={() => { setRefreshing(true); fetchMeeting() }} className="btn btn-secondary"><Icon name="refresh" size={18} className={refreshing ? 'anim-spin' : ''} />Refresh</button>
-          {meeting.mom && <button onClick={() => exportMarkdown(meeting)} className="btn btn-outline"><Icon name="download" size={18} />Export minutes</button>}
           {canReview && <button onClick={() => setChatDrawer(true)} className="btn btn-primary xl:hidden"><Icon name="auto_awesome" size={18} />Ask your meeting</button>}
           {canReview && !chatOpen && <button onClick={() => setChatOpen(true)} className="btn btn-primary hidden xl:inline-flex"><Icon name="auto_awesome" size={18} />Ask your meeting</button>}
         </div>
@@ -517,34 +429,23 @@ export default function MeetingDetail() {
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         <div className="xl:col-span-8 flex flex-col gap-6 min-w-0">
-          {canReview && meeting.status === 'completed' && meeting.run && (
-            <AgentRunSection key={id} meetingId={id} meetingStatus={meeting.status} teamMembers={teamMembers} onReload={fetchMeeting} />
+          {!AGENT_BUSY.includes(meeting.status) && (meeting.mom || meeting.tasks.length > 0 || meeting.risks.length > 0) && (
+            <OverviewBar meeting={meeting} canReview={canReview} onMinutes={readMinutes} hasRun={canReview && !!meeting.run} runOpen={runOpen} onToggleRun={() => setRunOpen(v => !v)} />
           )}
-
-          {canReview && !AGENT_BUSY.includes(meeting.status) && (
-            <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-              <div className="lg:col-span-2"><EfficiencyCard tasks={meeting.tasks} /></div>
-              <div className="lg:col-span-3"><PipelineCard meeting={meeting} /></div>
-            </div>
-          )}
-
-          {meeting.mom?.includes('## ') && tab !== 'summary' && (
-            <div className="bento px-5 py-4 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-full bg-forest-soft text-forest flex items-center justify-center"><Icon name="check_circle" size={20} /></div>
-                <div>
-                  <p className="text-label-lg text-ink">Minutes of Meeting generated</p>
-                  <p className="text-body-sm text-ink-2">Owners, deadlines, decisions and risks, written by the Summary agent.</p>
-                </div>
+          {runOpen && canReview && meeting.run && (
+            <>
+              <AgentRunSection key={id} meetingId={id} meetingStatus={meeting.status} teamMembers={teamMembers} onReload={fetchMeeting} />
+              <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+                <div className="lg:col-span-2"><EfficiencyCard tasks={meeting.tasks} /></div>
+                <div className="lg:col-span-3"><PipelineCard meeting={meeting} /></div>
               </div>
-              <button onClick={() => setTab('summary')} className="btn btn-secondary btn-sm">View summary</button>
-            </div>
+            </>
           )}
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <Segmented value={tab} onChange={setTab} options={tabs} className="overflow-x-auto no-scrollbar" />
+            {tabs.length > 1 ? <Segmented value={tab} onChange={setTab} options={tabs} className="self-start" /> : <span />}
             {tab === 'tasks' && (meeting.tasks.length > 0 || canReview) && (
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap sm:justify-end">
               {meeting.tasks.length > 0 && <Segmented<TaskFilter> value={taskFilter} onChange={setTaskFilter} options={[
                 { value: 'all', label: 'All' },
                 ...(canReview ? [{ value: 'review' as const, label: 'To review', count: reviewCount }] : []),
@@ -567,35 +468,21 @@ export default function MeetingDetail() {
                 <EmptyState icon="filter_alt_off" title="No tasks in this view" action={<button className="btn btn-secondary" onClick={() => setTaskFilter('all')}>Show all</button>} />
               ) : (
                 <div className="flex flex-col gap-4">
-                  {tasks.map(t => (
+                  {sortedTasks.map(t => (
                     <TaskCard key={t.id} task={t} index={meeting.tasks.indexOf(t)} canReview={canReview} onValidate={handleValidate}
-                              onReassign={canReview ? handleReassign : undefined} teamMembers={teamMembers} />
+                              onReassign={canReview ? handleReassign : undefined} onSendBack={canReview ? handleSendBack : undefined}
+                              highlighted={flash === t.id} teamMembers={teamMembers} />
                   ))}
                 </div>
               )}
-              {canReview && meeting.validation_summary && (
-                <div className="rounded-bento bg-pending-bg/60 p-5 flex gap-3">
-                  <Icon name="fact_check" className="text-pending shrink-0" />
-                  <div><p className="eyebrow text-pending mb-1">Validation agent</p><p className="text-body-md text-ink">{meeting.validation_summary}</p></div>
-                </div>
-              )}
               {(meeting.decisions.length > 0 || meeting.risks.length > 0) && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="flex flex-col gap-6">
+                  <RiskList risks={meeting.risks} meetingId={id} teamMembers={teamMembers} canAct={canReview} onChanged={fetchMeeting} />
                   <InsightList title="Key decisions" icon="gavel" items={meeting.decisions} empty="No decisions were recorded." />
-                  <InsightList title="Risks raised" icon="report" items={meeting.risks} tone="risk" empty="No risks were raised." />
                 </div>
               )}
               {canReview && <AuditCard audit={meeting.audit} />}
             </>
-          )}
-
-          {tab === 'summary' && <SummaryTab meeting={meeting} canReview={canReview} onRegenerate={handleRegenerate} regenerating={regenerating} />}
-
-          {tab === 'transcript' && canReview && (
-            <div className="bento p-6">
-              <p className="eyebrow text-ink-2 mb-4">Original transcript</p>
-              <Transcript text={meeting.transcript || ''} />
-            </div>
           )}
 
           {tab === 'logs' && canReview && (
@@ -624,11 +511,12 @@ export default function MeetingDetail() {
           )}
         </div>
 
-        <div className="xl:col-span-4 flex flex-col gap-6">
-          {/* Hidden rather than unmounted when closed, so the conversation survives */}
-          {canReview && <div className={chatOpen ? 'hidden xl:block xl:sticky xl:top-24' : 'hidden'}><ChatPanel meetingId={id} onClose={() => setChatOpen(false)} /></div>}
-          <SynopsisCard meeting={meeting} onSummary={() => setTab('summary')} reviewer={canReview} />
-        </div>
+        {canReview && (
+          <div className="xl:col-span-4 flex flex-col gap-6">
+            {/* Hidden rather than unmounted when closed, so the conversation survives */}
+            <div className={chatOpen ? 'hidden xl:block xl:sticky xl:top-24' : 'hidden'}><ChatPanel meetingId={id} onClose={() => setChatOpen(false)} /></div>
+          </div>
+        )}
       </div>
 
       {chatDrawer && (

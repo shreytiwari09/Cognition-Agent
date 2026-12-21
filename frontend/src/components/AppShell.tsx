@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import ThemeToggle from './ThemeToggle'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { getExtensionStatus } from '../api'
@@ -22,6 +23,8 @@ const STAFF_NAV = [
 ]
 const EMPLOYEE_NAV = [
   { to: '/employee', icon: 'task_alt', label: 'My Work' },
+  { to: '/calendar', icon: 'calendar_month', label: 'Calendar' },
+  { to: '/team', icon: 'group', label: 'Team' },
   { to: '/knowledge', icon: 'menu_book', label: 'Knowledge' },
 ]
 
@@ -108,18 +111,18 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   }, [isStaff])
 
   return (
-    <aside className="h-full w-72 bg-inverse-surface flex flex-col justify-between p-4">
-      <div className="flex flex-col gap-7">
+    <aside className="h-full w-60 bg-inverse-surface flex flex-col justify-between p-3">
+      <div className="flex flex-col gap-6">
         <Link to={homeFor(userProfile?.role)} onClick={onNavigate} className="px-2 pt-1 self-start rounded-xl focus-visible:ring-2 focus-visible:ring-coral" aria-label="Go to your dashboard"><Logo dark /></Link>
-        <nav className="flex flex-col gap-1" aria-label="Main">
+        <nav className="flex flex-col gap-0.5" aria-label="Main">
           {(isStaff ? STAFF_NAV : EMPLOYEE_NAV).map(item => (
             <NavLink
               key={item.to} to={item.to} onClick={onNavigate}
               className={({ isActive }) =>
-                `flex items-center gap-3 px-4 py-2.5 rounded-2xl text-label-lg transition-all ${
-                  isActive ? 'bg-white text-ink shadow-sm' : 'text-[#c8c5ca] hover:bg-white/10 hover:text-white'}`}
+                `flex items-center gap-3 px-3 h-9 rounded-lg text-label-lg transition-colors ${
+                  isActive ? 'bg-white/12 text-white' : 'text-[#c8c5ca] hover:bg-white/8 hover:text-white'}`}
             >
-              <Icon name={item.icon} size={20} />{item.label}
+              <Icon name={item.icon} size={18} />{item.label}
             </NavLink>
           ))}
         </nav>
@@ -129,7 +132,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         {isStaff && (
           <button
             onClick={() => { navigate('/connect-extension'); onNavigate?.() }}
-            className="text-left rounded-2xl bg-white/6 hover:bg-white/10 p-4 transition-colors"
+            className="text-left rounded-xl bg-white/6 hover:bg-white/10 p-3 transition-colors"
           >
             <span className={`flex items-center gap-1.5 text-label-sm ${extension?.connected ? 'text-mint' : 'text-[#fdba74]'}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${extension?.connected ? 'bg-mint anim-pulse' : 'bg-[#fdba74]'}`} />
@@ -142,9 +145,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             </p>
           </button>
         )}
-        <div className="flex items-center justify-between rounded-full bg-white/8 p-1.5 pr-2">
+        <div className="flex items-center justify-between rounded-xl bg-white/8 p-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Avatar name={userProfile?.name || '?'} size={36} />
+            <Avatar name={userProfile?.name || '?'} size={32} />
             <div className="min-w-0">
               <p className="text-label-lg text-white truncate capitalize">{userProfile?.name}</p>
               <p className="text-label-sm text-ink-3">{(userProfile?.role && ROLE_LABEL[userProfile.role]) || ''}</p>
@@ -153,7 +156,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <button
             onClick={async () => { await logout(); navigate('/login') }}
             title="Sign out"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-ink-3 hover:text-white hover:bg-white/10"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-ink-3 hover:text-white hover:bg-white/10"
           >
             <Icon name="logout" size={19} />
           </button>
@@ -180,12 +183,16 @@ function DemoBanner() {
   )
 }
 
+// These pages already have their own Upload transcript button in the page header
+const HAS_OWN_UPLOAD = ['/pm', '/meetings']
+
 export default function AppShell({ children }: { children: ReactNode }) {
   const { userProfile } = useAuth()
   const navigate = useNavigate()
   const [drawer, setDrawer] = useState(false)
   const isStaff = userProfile?.role === 'pm' || userProfile?.role === 'manager'
   const crumbs = useCrumbs(isStaff)
+  const { pathname } = useLocation()
   useDocumentTitle(crumbs[crumbs.length - 1].label)
 
   useEffect(() => {
@@ -207,9 +214,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <div className="lg:pl-72 flex flex-col min-h-screen">
+      <div className="lg:pl-60 flex flex-col min-h-screen">
         {userProfile?.isDemo && <DemoBanner />}
-        <header className="sticky top-0 z-40 h-16 bg-canvas/85 backdrop-blur-xl border-b border-black/4">
+        <header className="sticky top-0 z-40 h-14 bg-canvas/90 backdrop-blur border-b border-black/8">
           <div className="h-full px-4 sm:px-8 flex items-center justify-between gap-4">
             <nav aria-label="Breadcrumb" className="flex items-center gap-2 min-w-0">
               <button className="lg:hidden w-9 h-9 -ml-1 rounded-full flex items-center justify-center hover:bg-surface-container" onClick={() => setDrawer(true)} aria-label="Open menu">
@@ -226,18 +233,19 @@ export default function AppShell({ children }: { children: ReactNode }) {
               ))}
             </nav>
             <div className="flex items-center gap-3">
-              {isStaff && (
+              {isStaff && !HAS_OWN_UPLOAD.includes(pathname) && (
                 <button className="btn btn-primary btn-sm" onClick={() => navigate('/pm?upload=1')}>
                   <Icon name="add" size={18} /><span className="hidden sm:inline">Upload transcript</span>
                 </button>
               )}
+              <ThemeToggle />
               <NotificationsBell />
               <UserMenu />
             </div>
           </div>
         </header>
 
-        <main id="main" tabIndex={-1} className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-8 py-8 outline-none">{children}</main>
+        <main id="main" tabIndex={-1} className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-8 pt-6 pb-24 outline-none">{children}</main>
       </div>
 
       <CompanyChat />

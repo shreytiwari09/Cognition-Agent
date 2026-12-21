@@ -1,3 +1,4 @@
+import ThemeToggle from './ThemeToggle'
 import { Fragment, useState } from 'react'
 import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import { createCompany, joinCompany, previewInvite } from '../api'
@@ -148,7 +149,10 @@ export default function Onboarding({ defaultName = '', email = '', onDone }: {
     <div className="min-h-screen bg-canvas flex flex-col">
       <header className="px-6 sm:px-10 h-20 flex items-center justify-between">
         <Logo />
-        {email && <span className="text-body-sm text-ink-2 hidden sm:inline">Signed in as <b className="text-ink">{email}</b></span>}
+        <div className="flex items-center gap-3">
+          {email && <span className="text-body-sm text-ink-2 hidden sm:inline">Signed in as <b className="text-ink">{email}</b></span>}
+          <ThemeToggle />
+        </div>
       </header>
       <main id="main" className="flex-1 flex justify-center px-5 pb-16">
         <div className="w-full max-w-2xl">{content}</div>
@@ -190,7 +194,7 @@ export default function Onboarding({ defaultName = '', email = '', onDone }: {
         <div className="flex flex-col gap-4">
           {PATHS.map(p => (
             <button key={p.id} onClick={() => { setPath(p.id); setStep(1); setError('') }}
-                    className="bento p-6 text-left flex items-center gap-5 hover:shadow-float hover:-translate-y-0.5 transition-all group">
+                    className="bento p-6 text-left flex items-center gap-5 hover:shadow-float transition-shadow group">
               <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${p.id === 'owner' ? 'bg-coral text-white' : 'bg-surface-container-low text-ink'}`}>
                 <Icon name={p.icon} size={26} />
               </div>

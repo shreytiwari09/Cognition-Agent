@@ -20,7 +20,7 @@ export interface UserProfile {
   department?: string
   phone?: string
   createdAt?: string
-  // True for the sandbox workspace that "Try the demo" creates (written by POST /demo/session)
+  // True for the sandbox workspace that "Explore the live demo" creates (written by POST /demo/session)
   isDemo?: boolean
 }
 
@@ -101,6 +101,7 @@ export interface Meeting {
   task_count?: number
   decision_count?: number
   risk_count?: number
+  open_risk_count?: number   // risks nobody has resolved yet
   flagged_count?: number
   duration_minutes?: number
   duration_estimated?: boolean
@@ -133,10 +134,19 @@ export interface Decision {
 
 export type RiskSeverity = 'high' | 'medium' | 'low'
 
+export type RiskStatus = 'open' | 'mitigating' | 'resolved'
+
 export interface Risk extends Decision {
   severity?: RiskSeverity
   mitigation?: string
+  // What the manager has done about it (absent means open, with no owner)
+  status?: RiskStatus
+  owner_uid?: string
+  owner_name?: string
+  resolved_by?: string
 }
+
+export interface RiskUpdate { status?: RiskStatus; owner_uid?: string; note?: string }
 
 export type Severity = 'critical' | 'warning' | 'info'
 
@@ -182,6 +192,7 @@ export interface NewTaskInput {
   assignee: string
   deadline: string
   evidence_quote: string
+  risk_index?: number   // the risk this task is for: finishing the task resolves it
 }
 
 export interface TranscriptUpload {
@@ -275,7 +286,7 @@ export interface TeamChatMessage {
 
 // ─── Notifications and extension ─────────────────────────────────────────────
 
-export type NotificationKind = 'accept' | 'overdue' | 'due' | 'declined' | 'review' | 'meeting' | 'failed' | 'approval'
+export type NotificationKind = 'accept' | 'overdue' | 'due' | 'declined' | 'review' | 'meeting' | 'failed' | 'approval' | 'escalated' | 'done' | 'risk'
 
 export interface Notification {
   id: string
@@ -506,6 +517,8 @@ export interface ActionEdits {
   description?: string
   owner_uid?: string
   deadline?: string
+  // Turn a risk or a decision into a task, so it can be given an owner and a deadline
+  as_task?: boolean
 }
 
 export interface ApprovalDecision {

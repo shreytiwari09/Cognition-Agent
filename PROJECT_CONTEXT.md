@@ -1,7 +1,7 @@
 # Cognition MeetingOS: Project Context
 
 Current-state notes for future developers and agents. For the pitch, run instructions and the AI-usage story, see `README.md`.
-Test counts when last updated: backend 499, frontend 87, extension 25.
+Test counts when last updated: backend 514, frontend 93, extension 25.
 Written after the CrewAI-to-LangGraph rebuild (nothing from this rebuild is committed yet; see `docs/MORNING_HANDOFF.md`).
 
 ## 1. What this is

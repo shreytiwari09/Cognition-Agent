@@ -88,13 +88,24 @@ function EditForm({ task, teamMembers, onSave, onCancel }: {
   )
 }
 
+function SendBack({ onSendBack, owner }: { onSendBack: () => Promise<void>; owner: string }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <button type="button" disabled={busy} className="btn btn-secondary btn-sm" onClick={async () => { setBusy(true); try { await onSendBack() } finally { setBusy(false) } }}>
+      <Icon name="undo" size={16} />Send back to {owner.split(' ')[0]}
+    </button>
+  )
+}
+
 // A task extracted from a meeting. `canReview` shows approve / edit / reject for owners and the team's manager.
-export default function TaskCard({ task, index, canReview = false, onValidate, onReassign, teamMembers = [] }: {
+export default function TaskCard({ task, index, canReview = false, onValidate, onReassign, onSendBack, highlighted = false, teamMembers = [] }: {
   task: Task
   index?: number
   canReview?: boolean
   onValidate: (taskId: string, decision: 'approved' | 'rejected', edits?: TaskEdits) => Promise<void>
   onReassign?: (taskId: string, uid: string) => Promise<void>
+  onSendBack?: (taskId: string) => Promise<void>   // clear an escalation: the task goes back to its owner
+  highlighted?: boolean                            // the card a link or notification pointed at
   teamMembers?: TeamMember[]
 }) {
   const [editing, setEditing] = useState(false)
@@ -103,6 +114,8 @@ export default function TaskCard({ task, index, canReview = false, onValidate, o
   const approved = task.validated === 'approved'
   const rejected = task.validated === 'rejected'
   const flagged = task.needs_review && task.validated === 'pending'
+  const escalated = task.status === 'escalated'
+  const owner = (task.assigned_to || 'The owner').replace(/\b\w/g, c => c.toUpperCase())
   const hasConfidence = task.confidence !== null && task.confidence !== undefined
   const conf = Math.round(task.confidence || 0)
   const cm = confidenceMeta(conf)
@@ -115,11 +128,21 @@ export default function TaskCard({ task, index, canReview = false, onValidate, o
   }
 
   return (
-    <div className={`bento p-6 anim-fade-up transition-opacity ${rejected ? 'opacity-60' : ''} ${flagged ? 'ring-1 ring-coral/25' : ''}`}>
+    <div id={`task-${task.id}`} className={`bento p-6 anim-fade-up transition-opacity scroll-mt-24 ${rejected ? 'opacity-60' : ''} ${escalated ? 'ring-1 ring-overdue/40' : flagged ? 'ring-1 ring-coral/25' : ''} ${highlighted ? 'anim-confirm confirm-edit' : ''}`}>
       {editing ? (
         <EditForm task={task} teamMembers={teamMembers} onCancel={() => setEditing(false)} onSave={edits => decide('approved', edits)} />
       ) : (
         <>
+          {escalated && (
+            <div role="alert" className="mb-4 rounded-xl bg-overdue-bg px-4 py-3 flex flex-wrap items-center gap-3">
+              <Icon name="flag" size={20} className="text-overdue shrink-0" fill />
+              <p className="text-body-sm text-ink flex-1 min-w-[14rem]">
+                <b className="font-semibold text-overdue">Escalated.</b>{' '}
+                {canReview ? `${owner} says they are blocked and asked for your help. Reassign it, move the deadline, or send it back once it is unblocked.` : 'You escalated this. Your manager has been told.'}
+              </p>
+              {canReview && onSendBack && <SendBack onSendBack={() => onSendBack(task.id)} owner={owner} />}
+            </div>
+          )}
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 mb-1.5">

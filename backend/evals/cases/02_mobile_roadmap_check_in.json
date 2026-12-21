@@ -45,8 +45,7 @@
       {
         "type": "risk",
         "title_keywords": [
-          "data",
-          "safety"
+          "android"
         ]
       }
     ],
@@ -74,8 +73,7 @@
       },
       {
         "title_keywords": [
-          "data",
-          "safety"
+          "android"
         ],
         "kind": "create",
         "type": "risk"

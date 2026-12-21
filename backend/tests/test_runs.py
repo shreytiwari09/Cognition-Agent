@@ -435,6 +435,24 @@ def test_chat_answers_from_the_wrapped_transcript_and_maps_failures_to_502(env):
     assert env.client.post("/meetings/mChat/chat", json={"message": "Again?"}).status_code == 502
 
 
+def test_chat_also_knows_who_each_task_was_given_to_and_what_was_decided(env):
+    as_user(MGR)
+    env.db.data["meetings/mChat"] = {"companyId": CO, "teamManagerId": "mgrA", "uploadedBy": "mgrA", "status": "completed",
+                                     "title": "Battery sync", "transcript": TRANSCRIPT, "mom": "Minutes: the BMS test failed.",
+                                     "decisions": [{"title": "Freeze features", "description": "Until the Q3 review"}],
+                                     "risks": [{"title": "Sensor noise", "description": "No owner", "severity": "high", "mitigation": "Find an owner"}]}
+    env.db.data["tasks/t1"] = {"meeting_id": "mChat", "companyId": CO, "title": "Fix the BMS threshold", "assigned_to": "ravi",
+                               "deadline_date": "2026-12-25", "status": "in_progress", "acceptance": "accepted", "progress": 40}
+    env.db.data["tasks/tOther"] = {"meeting_id": "someone-else", "companyId": CO, "title": "Not this meeting", "assigned_to": "zed"}
+    env.scripts.cheap.script.append(AIMessage(content="Ravi."))
+    assert env.client.post("/meetings/mChat/chat", json={"message": "What was given to Ravi?"}).status_code == 200
+    system = env.scripts.calls_for("cheap", "chat")[0]["messages"][0].content
+    record = system.split("<meeting_record>")[1].split("</meeting_record>")[0]
+    assert "Fix the BMS threshold | owner: Ravi | due: 2026-12-25 | status: in_progress | accepted: accepted | progress: 40%" in record
+    assert "Freeze features" in record and "Sensor noise" in record and "severity: high" in record and "the BMS test failed" in record
+    assert "Not this meeting" not in record          # other meetings' tasks never leak in
+
+
 def test_chat_sends_recent_turns_so_a_follow_up_question_has_context(env):
     as_user(MGR)
     env.db.data["meetings/mChat"] = {"companyId": CO, "teamManagerId": "mgrA", "uploadedBy": "mgrA", "status": "completed",

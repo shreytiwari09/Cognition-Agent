@@ -155,6 +155,15 @@ def test_managers_only_see_their_own_team(fake_db):
     assert {m['uid'] for m in client.get('/companies/team').json()} == {'owner', 'mgrA', 'mgrB', 'empA', 'empB'}
 
 
+def test_every_member_can_see_who_is_on_the_team_but_not_their_emails_or_other_companies(fake_db):
+    as_user(EMP_A)
+    people = client.get('/companies/directory').json()
+    assert {p['uid'] for p in people} == {'owner', 'mgrA', 'mgrB', 'empA', 'empB'}
+    assert all('email' not in p and 'tasks' not in p for p in people)
+    assert next(p for p in people if p['uid'] == 'empA')['managerId'] == 'mgrA'
+    assert [p['role'] for p in people][:3] == ['pm', 'manager', 'manager']   # owner first, then managers
+
+
 def test_only_owners_change_roles_and_owners_are_untouchable(fake_db):
     as_user(OWNER)
     assert client.patch('/companies/team/empA/role', json={'role': 'manager'}).status_code == 200

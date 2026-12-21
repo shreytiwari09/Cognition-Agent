@@ -49,3 +49,8 @@ Tests at the end: backend 499, frontend 87, extension 25. The frontend lint is u
 ### 10. Use Firebase only for login and keep all data in Neon
 - **Why:** the data is relational, and one database is simpler to run.
 - **Why not now:** 20 backend files and 110 collection calls use Firestore, plus about 15 test files, login profiles and the live team chat. High risk and no visible difference before the deadline.
+
+### 13. Design ideas from Stitch (21 Dec). Not applied; decided they are not needed for the submission
+Small: rename "Company info" to "Agent Memory" with a purpose line and visible limits; runs left in the demo banner; "approve all with confidence 80 or more"; amber highlight for a missing or past deadline on approval cards; a "Reconnecting to live stream" note; resend verification email; starter questions in the meeting chat; calendar filters and a list view; skeleton loaders.
+Medium: merge navigation from 8 items to about 5 (Team, Team Performance and Members in one hub); keyboard shortcuts on approval; Meetings and Team as cards on phones; a horizontal step bar and friendlier tool-call wording.
+Skip: split-screen evidence panel (3 to 4 hours); two-step company creation (the backend requires industry, size and country); a bottom tab bar (a mobile menu already exists); smaller corner radii.

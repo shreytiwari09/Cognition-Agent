@@ -18,6 +18,7 @@
   --color-inset: #dfdcd2;
   --color-inverse-surface: #30312e;
   --color-panel: #18181b;
+  --color-panel-hover: #27272a;
 
   /* Text */
   --color-ink: #18181b;
@@ -57,51 +58,118 @@
   --color-role-employee-bg: #dbeafe;
 
   /* Type scale */
-  --text-headline-xl: 48px;
-  --text-headline-xl--line-height: 56px;
+  --text-headline-xl: 3rem;
+  --text-headline-xl--line-height: 3.5rem;
   --text-headline-xl--letter-spacing: -0.03em;
-  --text-headline-xl--font-weight: 700;
-  --text-headline-lg: 32px;
-  --text-headline-lg--line-height: 40px;
+  --text-headline-xl--font-weight: 600;
+  --text-headline-lg: 1.75rem;
+  --text-headline-lg--line-height: 2.25rem;
   --text-headline-lg--letter-spacing: -0.02em;
-  --text-headline-lg--font-weight: 700;
-  --text-headline-md: 22px;
-  --text-headline-md--line-height: 30px;
+  --text-headline-lg--font-weight: 600;
+  --text-headline-md: 1.375rem;
+  --text-headline-md--line-height: 1.875rem;
   --text-headline-md--letter-spacing: -0.015em;
   --text-headline-md--font-weight: 600;
-  --text-headline-sm: 18px;
-  --text-headline-sm--line-height: 26px;
+  --text-headline-sm: 1.125rem;
+  --text-headline-sm--line-height: 1.625rem;
   --text-headline-sm--letter-spacing: -0.01em;
   --text-headline-sm--font-weight: 600;
-  --text-body-lg: 16px;
-  --text-body-lg--line-height: 24px;
-  --text-body-md: 14px;
-  --text-body-md--line-height: 20px;
-  --text-body-sm: 13px;
-  --text-body-sm--line-height: 18px;
-  --text-label-lg: 14px;
-  --text-label-lg--line-height: 20px;
+  --text-body-lg: 1rem;
+  --text-body-lg--line-height: 1.5rem;
+  --text-body-md: 0.875rem;
+  --text-body-md--line-height: 1.25rem;
+  --text-body-sm: 0.8125rem;
+  --text-body-sm--line-height: 1.125rem;
+  --text-label-lg: 0.875rem;
+  --text-label-lg--line-height: 1.25rem;
   --text-label-lg--font-weight: 600;
-  --text-label-md: 12px;
-  --text-label-md--line-height: 16px;
+  --text-label-md: 0.75rem;
+  --text-label-md--line-height: 1rem;
   --text-label-md--font-weight: 600;
-  --text-label-sm: 11px;
-  --text-label-sm--line-height: 14px;
+  --text-label-sm: 0.6875rem;
+  --text-label-sm--line-height: 0.875rem;
   --text-label-sm--letter-spacing: 0.02em;
   --text-label-sm--font-weight: 600;
 
   /* Shapes */
-  --radius-bento: 28px;
-  --radius-card: 20px;
-  --radius-tile: 14px;
+  --radius-bento: 16px;
+  --radius-card: 12px;
+  --radius-tile: 10px;
 
   /* Elevation */
-  --shadow-bento: 0 8px 30px -4px rgba(24, 24, 27, 0.04), 0 2px 8px -2px rgba(24, 24, 27, 0.03);
-  --shadow-float: 0 8px 16px -4px rgba(24, 24, 27, 0.1);
-  --shadow-coral: 0 12px 24px -6px rgba(255, 87, 34, 0.32);
+  --shadow-bento: 0 1px 2px rgba(24, 24, 27, 0.04);
+  --shadow-float: 0 4px 12px -2px rgba(24, 24, 27, 0.08);
+  --color-action: #c2410c;
+  --color-action-hover: #9a3412;
+  --color-action-ink: #c2410c;
+  --color-card: #ffffff;
+  --color-line: rgba(24, 24, 27, 0.09);
+  --color-line-strong: rgba(24, 24, 27, 0.16);
 }
 
+/* Dark theme: the same tokens with dark values, switched by <html data-theme="dark"> (see hooks/useTheme.ts).
+   Everything that reads a token follows on its own; the few places that used a literal white are mapped below. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-canvas: #121214;
+  --color-surface: #17171a;
+  --color-surface-container-lowest: #1b1b1f;
+  --color-surface-container-low: #202025;
+  --color-surface-container: #26262c;
+  --color-surface-container-high: #2d2d34;
+  --color-surface-container-highest: #34343c;
+  --color-subtle: #2a2a31;
+  --color-inset: #3a3a43;
+  --color-inverse-surface: #0c0c0e;
+  --color-panel: #25252b;   /* dark cards that were black in light mode stay lighter than the page */
+  --color-panel-hover: #2e2e35;
+  --color-ink: #f4f4f5;
+  --color-ink-2: #a8a8b3;
+  --color-ink-3: #77777f;
+  --color-on-surface: #f4f4f5;
+  --color-tertiary: #a8a8b3;
+  --color-coral-deep: #ff8a65;
+  --color-coral-soft: rgba(255, 87, 34, 0.22);
+  --color-coral-wash: rgba(255, 87, 34, 0.12);
+  --color-forest-soft: rgba(34, 197, 94, 0.16);
+  --color-done: #4ade80;
+  --color-done-bg: rgba(34, 197, 94, 0.16);
+  --color-pending: #fbbf24;
+  --color-pending-bg: rgba(245, 158, 11, 0.16);
+  --color-overdue: #f87171;
+  --color-overdue-bg: rgba(239, 68, 68, 0.16);
+  --color-escalated: #fb923c;
+  --color-escalated-bg: rgba(249, 115, 22, 0.16);
+  --color-info: #a8a8b3;
+  --color-info-bg: rgba(255, 255, 255, 0.07);
+  --color-role-owner: #ff8a65;
+  --color-role-owner-bg: rgba(255, 87, 34, 0.18);
+  --color-role-manager: #4ade80;
+  --color-role-manager-bg: rgba(34, 197, 94, 0.16);
+  --color-role-employee: #93c5fd;
+  --color-role-employee-bg: rgba(59, 130, 246, 0.18);
+  --color-action-ink: #fb923c;
+  --color-card: #1b1b1f;
+  --color-line: rgba(255, 255, 255, 0.09);
+  --color-line-strong: rgba(255, 255, 255, 0.16);
+  --shadow-bento: none;
+  --shadow-float: 0 8px 24px -6px rgba(0, 0, 0, 0.6);
+}
+/* Raised surfaces that were plain white in the light theme sit one step above the card */
+html[data-theme="dark"] .bg-white,
+html[data-theme="dark"] .hover\:bg-white:hover { background-color: var(--color-surface-container); }
+html[data-theme="dark"] .ring-white { --tw-ring-color: var(--color-surface-container-lowest); }
+html[data-theme="dark"] [class*="border-black/"] { border-color: var(--color-line); }
+html[data-theme="dark"] [class*="ring-black/"] { --tw-ring-color: var(--color-line); }
+html[data-theme="dark"] .btn-danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.26); }
+/* Text and icons in the status greens were picked for a white card; on dark they use the brighter green */
+html[data-theme="dark"] .text-forest { color: var(--color-done); }
+html[data-theme="dark"] .bg-forest-soft { background-color: var(--color-done-bg); }
+html[data-theme="dark"] select.field { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a8a8b3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+
 @layer base {
+  /* On a short laptop window (about 1280 x 670) everything scales down a little so pages fit without constant scrolling */
+  @media (min-width: 1024px) and (max-height: 780px) { html { font-size: 14.5px; } }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
   body {
@@ -113,7 +181,7 @@
   }
   ::selection { background: var(--color-coral-soft); }
   button { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--color-coral); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--color-action-ink); outline-offset: 2px; }
   .field:focus-visible { outline: none; }
   button:disabled { cursor: not-allowed; }
 }
@@ -138,37 +206,39 @@ html:not(.icons-ready) .icon { color: transparent !important; width: 1em; overfl
 .icon-fill { font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24; }
 
 @layer components {
-  .bento { background: #fff; border-radius: var(--radius-bento); box-shadow: var(--shadow-bento); border: 1px solid rgba(0, 0, 0, 0.04); }
+  .bento { background: var(--color-card); border-radius: var(--radius-bento); box-shadow: var(--shadow-bento); border: 1px solid var(--color-line); }
   .tile { background: var(--color-surface-container-low); border-radius: var(--radius-tile); }
-  .eyebrow { font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .eyebrow { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.01em; }
 
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 9999px;
-         font-weight: 600; font-size: 14px; line-height: 20px; padding: 9px 18px; transition: all 0.15s ease; white-space: nowrap; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 10px; min-height: 36px;
+         font-weight: 600; font-size: 14px; line-height: 20px; padding: 7px 14px; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease; white-space: nowrap; }
   .btn:disabled { opacity: 0.5; }
-  .btn-sm { padding: 6px 13px; font-size: 12px; line-height: 16px; }
-  .btn-primary { background: var(--color-coral); color: #fff; box-shadow: 0 4px 12px -4px rgba(255, 87, 34, 0.5); }
-  .btn-primary:hover:not(:disabled) { background: var(--color-coral-hover); transform: translateY(-1px); }
-  .btn-secondary { background: var(--color-surface-container); color: var(--color-ink); }
-  .btn-secondary:hover:not(:disabled) { background: var(--color-surface-container-high); }
-  .btn-outline { background: #fff; color: var(--color-ink); border: 1px solid var(--color-inset); }
+  .btn-sm { padding: 4px 10px; font-size: 13px; line-height: 18px; min-height: 30px; }
+  .btn-primary { background: var(--color-action); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--color-action-hover); }
+  .btn-secondary { background: var(--color-card); color: var(--color-ink); border: 1px solid var(--color-line-strong); }
+  .btn-secondary:hover:not(:disabled) { background: var(--color-surface-container-low); }
+  .btn-outline { background: var(--color-card); color: var(--color-ink); border: 1px solid var(--color-line-strong); }
   .btn-outline:hover:not(:disabled) { background: var(--color-surface-container-low); }
   .btn-ghost { color: var(--color-ink-2); padding-left: 10px; padding-right: 10px; }
   .btn-ghost:hover:not(:disabled) { background: var(--color-surface-container); color: var(--color-ink); }
   .btn-danger { background: var(--color-overdue-bg); color: var(--color-overdue); }
   .btn-danger:hover:not(:disabled) { background: #fecaca; }
   .btn-dark { background: var(--color-panel); color: #fff; }
-  .btn-dark:hover:not(:disabled) { background: #27272a; }
+  .btn-dark:hover:not(:disabled) { background: var(--color-panel-hover); }
 
-  .field { width: 100%; background: var(--color-surface-container-low); border: 1px solid transparent; border-radius: 9999px;
-           padding: 10px 16px; font-size: 14px; color: var(--color-ink); outline: none; transition: all 0.15s; }
+  .field { width: 100%; background: var(--color-card); border: 1px solid var(--color-line-strong); border-radius: 10px; min-height: 38px;
+           padding: 8px 12px; font-size: 14px; color: var(--color-ink); outline: none; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
   .field::placeholder { color: var(--color-ink-3); }
-  .field:focus { border-color: var(--color-coral); background: #fff; box-shadow: 0 0 0 3px rgba(255, 87, 34, 0.12); }
-  textarea.field, .field-box { border-radius: 18px; }
+  .field:focus { border-color: var(--color-action); box-shadow: 0 0 0 3px rgba(194, 65, 12, 0.14); }
+  textarea.field, .field-box { border-radius: 10px; }
+  select.field { appearance: none; padding-right: 34px; background-repeat: no-repeat; background-position: right 12px center;
+                 background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2352525b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 
-  .segmented { display: inline-flex; gap: 2px; padding: 4px; border-radius: 9999px; background: var(--color-subtle); }
-  .segmented > button { padding: 7px 14px; border-radius: 9999px; font-size: 13px; font-weight: 600; color: var(--color-ink-2); transition: all 0.15s; white-space: nowrap; }
+  .segmented { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--color-subtle); }
+  .segmented > button { padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--color-ink-2); transition: background-color 0.15s ease, color 0.15s ease; white-space: nowrap; }
   .segmented > button:hover { color: var(--color-ink); }
-  .segmented > button[data-active="true"] { background: #fff; color: var(--color-ink); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06); }
+  .segmented > button[data-active="true"] { background: var(--color-card); color: var(--color-ink); box-shadow: 0 0 0 1px var(--color-line-strong); }
 }
 
 @keyframes pulse-dot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }
@@ -180,3 +250,72 @@ html:not(.icons-ready) .icon { color: transparent !important; width: 1em; overfl
 .anim-pulse { animation: pulse-dot 1.6s ease-in-out infinite; }
 .anim-indeterminate { animation: indeterminate 1.4s ease-in-out infinite; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Ember call-to-action: the one button on the page meant to be noticed. A dark pill lit from below by the brand orange,
+   with a glow around it; the light follows the pointer. The demo button is the same pill, lit less. */
+@property --gx { syntax: '<percentage>'; inherits: false; initial-value: 80%; }
+@property --gy { syntax: '<percentage>'; inherits: false; initial-value: 118%; }
+.btn-golden {
+  --ember: 234, 88, 12;      /* #ea580c, one step brighter than --color-action so it glows on dark */
+  --ember-core: 1; --ember-mid: 0.9; --ember-glow: 0.6; --rim: 0.34;
+  position: relative; isolation: isolate;
+  min-height: 48px; padding: 0 20px; border-radius: 12px; gap: 10px;
+  font-size: 15px; font-weight: 700; letter-spacing: -0.005em; color: #fff; white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  background:
+    radial-gradient(150% 230% at var(--gx) var(--gy), rgba(255, 150, 70, var(--ember-core)) 0%, rgba(var(--ember), var(--ember-mid)) 34%, rgba(var(--ember), 0) 80%),
+    var(--color-panel);
+  border: 1px solid rgba(255, 190, 140, var(--rim));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 30px -8px rgba(var(--ember), var(--ember-glow)), 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: --gx 0.35s ease-out, --gy 0.35s ease-out, box-shadow 0.25s ease-out, border-color 0.25s ease-out, transform 0.2s ease-out;
+  cursor: pointer;
+}
+.btn-golden-quiet { --ember-core: 0.7; --ember-mid: 0.45; --ember-glow: 0.3; --rim: 0.3; }
+.btn-golden:hover:not(:disabled) {
+  --rim: 0.6;
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 14px 36px -8px rgba(var(--ember), 0.8), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.btn-golden:active:not(:disabled) { transform: translateY(0); }
+.btn-golden:focus-visible { outline: 2px solid var(--color-action); outline-offset: 3px; }
+html[data-theme="dark"] .btn-golden:focus-visible { outline-color: #ff8a65; }
+.btn-golden:disabled { opacity: 0.7; cursor: default; }
+.btn-golden .icon { transition: transform 0.2s ease-out; }
+.btn-golden:hover:not(:disabled) .icon { transform: translateX(3px); }
+@media (prefers-reduced-motion: reduce) {
+  .btn-golden, .btn-golden .icon { transition: none; }
+  .btn-golden:hover:not(:disabled) { transform: none; }
+}
+
+/* Hierarchy view on the Team page: an org chart drawn with nested lists and hairline connectors */
+.orgtree { --org-line: var(--color-line-strong); width: max-content; min-width: 100%; }
+.orgtree ul { display: flex; justify-content: center; padding-top: 24px; position: relative; margin: 0; }
+.orgtree li { list-style: none; position: relative; padding: 24px 8px 0; display: flex; flex-direction: column; align-items: center; }
+.orgtree li::before, .orgtree li::after { content: ''; position: absolute; top: 0; right: 50%; width: 50%; height: 24px; border-top: 1px solid var(--org-line); }
+.orgtree li::after { right: auto; left: 50%; border-left: 1px solid var(--org-line); }
+.orgtree li:only-child::before, .orgtree li:only-child::after { display: none; }
+.orgtree li:only-child { padding-top: 24px; }
+.orgtree li:first-child::before, .orgtree li:last-child::after { border: 0 none; }
+.orgtree li:last-child::before { border-right: 1px solid var(--org-line); border-radius: 0 8px 0 0; }
+.orgtree li:first-child::after { border-radius: 8px 0 0 0; }
+.orgtree ul ul::before { content: ''; position: absolute; top: 0; left: 50%; border-left: 1px solid var(--org-line); height: 24px; }
+/* the top level has no parent to connect to */
+.orgtree > ul { padding-top: 0; }
+.orgtree > ul > li { padding-top: 0; }
+.orgtree > ul > li::before, .orgtree > ul > li::after { display: none; }
+
+/* Approval cards: feedback that a choice registered. A short ring pulse on the card, a pop on the new chip, a flash on a changed value. */
+@keyframes confirm-ring { from { box-shadow: 0 0 0 0 rgba(var(--ring-rgb), 0.55); } to { box-shadow: 0 0 0 8px rgba(var(--ring-rgb), 0); } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.82); } to { opacity: 1; transform: scale(1); } }
+@keyframes value-flash { from { background-color: rgba(var(--ring-rgb), 0.22); } to { background-color: rgba(var(--ring-rgb), 0); } }
+@keyframes tick { 0% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.confirm-done { --ring-rgb: 34, 197, 94; }
+.confirm-edit { --ring-rgb: 234, 88, 12; }
+.confirm-reject { --ring-rgb: 239, 68, 68; }
+.anim-confirm { animation: confirm-ring 0.65s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.anim-pop { animation: pop-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.anim-flash { animation: value-flash 0.9s ease-out both; border-radius: 6px; }
+.anim-tick { display: inline-block; animation: tick 0.28s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .anim-confirm, .anim-pop, .anim-flash, .anim-tick { animation: none; }
+}

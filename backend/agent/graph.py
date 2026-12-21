@@ -546,6 +546,8 @@ def _apply_edits(action: dict, edits: dict | None, roster: list[dict], emit) -> 
     a = dict(action)
     if not edits:
         return a
+    if edits.get("as_task") and a["item_type"] in ("risk", "decision"):
+        a["item_type"], a["kind"] = "task", "create"   # the manager decided this is work to assign, not just a record
     if edits.get("title", "").strip():
         a["title"] = edits["title"].strip()
     if edits.get("description") is not None:

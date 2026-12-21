@@ -49,11 +49,11 @@ export default function OnboardingChecklist({ role, team, meetingCount, dismisse
   const doneCount = steps.filter(s => s.done).length
 
   return (
-    <div className="bento p-6 mb-8 anim-fade-up">
-      <div className="flex items-center justify-between gap-4 mb-5">
+    <div className="bento p-4 mb-5 anim-fade-up">
+      <div className="flex items-center justify-between gap-4 mb-3">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-forest-soft text-forest flex items-center justify-center"><Icon name="flag" size={20} /></div>
-          <p className="text-headline-sm text-ink">Setup progress: {doneCount} of {steps.length} steps complete</p>
+          <div className="w-8 h-8 rounded-lg bg-forest-soft text-forest flex items-center justify-center"><Icon name="flag" size={18} /></div>
+          <p className="text-label-lg text-ink">Setup progress: {doneCount} of {steps.length} steps complete</p>
         </div>
         <button onClick={onDismiss} className="btn btn-ghost btn-sm"><Icon name="close" size={16} />Dismiss</button>
       </div>
@@ -62,7 +62,7 @@ export default function OnboardingChecklist({ role, team, meetingCount, dismisse
       </div>
       <div className="grid gap-3 mt-3" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(200px, 1fr))` }}>
         {steps.map(s => (
-          <div key={s.id} className={`flex items-center justify-between gap-2 rounded-2xl px-4 py-3 ${s.done ? 'bg-surface-container-low' : 'bg-white ring-1 ring-black/6'}`}>
+          <div key={s.id} className={`flex items-center justify-between gap-2 rounded-card px-3 py-2.5 ${s.done ? 'bg-surface-container-low' : 'bg-white ring-1 ring-black/10'}`}>
             <div className="flex items-center gap-2.5 min-w-0">
               <Icon name={s.done ? 'check_circle' : 'radio_button_unchecked'} size={20} className={s.done ? 'text-forest' : 'text-ink-3'} />
               <span className="text-label-md text-ink leading-tight">{s.title}</span>

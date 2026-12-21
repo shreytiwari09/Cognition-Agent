@@ -271,6 +271,20 @@ def revoke_invite(code: str, user: dict = Depends(require_role('pm', 'manager'))
 
 # ── Team ───────────────────────────────────────────────────────────────────────
 
+@router.get("/directory")
+def get_company_directory(user: dict = Depends(get_current_profile)):
+    """Who is on the team and who reports to whom, for every member. No emails and no task details."""
+    members = _company_members(user['companyId'])
+    names = {m['uid']: m.get('name', '') for m in members}
+    role_order = {'pm': 0, 'manager': 1, 'employee': 2}
+    people = [{
+        "uid": m['uid'], "name": m.get("name", ""), "role": m.get("role", ""), "jobTitle": m.get("jobTitle", ""),
+        "department": m.get("department", ""), "managerId": m.get("managerId"), "managerName": names.get(m.get("managerId"), ""),
+    } for m in members]
+    people.sort(key=lambda u: (role_order.get(u['role'], 99), u['name'].lower()))
+    return people
+
+
 @router.get("/team")
 def get_company_team(user: dict = Depends(require_role('pm', 'manager'))):
     """Owners see everyone. Managers see themselves and their own team."""

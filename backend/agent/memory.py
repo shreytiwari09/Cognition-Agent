@@ -183,7 +183,11 @@ async def init_memory() -> None:
         # One pool for both; autocommit/prepare_threshold/dict_row are what the saver and store require
         pool = AsyncConnectionPool(
             url, min_size=1, max_size=int(os.getenv("DB_POOL_MAX", "10")), open=False,
-            kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+            # Neon suspends an idle database and drops its connections: test a connection before handing it out, retire
+            # idle ones early, and keep live ones alive, so the first request after a quiet period does not fail
+            check=AsyncConnectionPool.check_connection, max_idle=240, max_lifetime=1800,
+            kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row,
+                    "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3},
         )
         await pool.open()
         stack.push_async_callback(pool.close)

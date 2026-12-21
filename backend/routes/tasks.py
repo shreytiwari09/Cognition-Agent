@@ -76,6 +76,50 @@ def _company_member(company_id: str, name_or_uid: str):
     return next((m for m in team if m['uid'] == name_or_uid), None) or resolve_owner(name_or_uid, team)
 
 
+RISK_TASK_PREFIX = 'Mitigate: '
+
+
+def _linked_risk_index(task: dict, risks: list) -> Optional[int]:
+    """Which risk of the meeting this task was made for: the stored link, else the 'Mitigate: <risk title>' naming."""
+    idx = task.get('risk_index')
+    if isinstance(idx, int) and 0 <= idx < len(risks):
+        return idx
+    title = task.get('title') or ''
+    if title.startswith(RISK_TASK_PREFIX):
+        for i, r in enumerate(risks):
+            if f"{RISK_TASK_PREFIX}{r.get('title', '')}"[:160] == title:
+                return i
+    return None
+
+
+def _sync_risk(task_id: str, task: dict, now_done: bool, by: str):
+    """A risk is dealt with when the task made for it is finished. Reopening the task puts the risk back to being handled."""
+    meeting_id = task.get('meeting_id')
+    if not meeting_id or (task.get('status') == 'done') == now_done:
+        return
+    ref = db.collection('meetings').document(meeting_id)
+    doc = ref.get()
+    if not doc.exists:
+        return
+    risks = list(doc.to_dict().get('risks') or [])
+    i = _linked_risk_index(task, risks)
+    if i is None:
+        return
+    risk, stamp = dict(risks[i]), datetime.now(timezone.utc).isoformat()
+    if now_done and risk.get('status', 'open') != 'resolved':
+        risk.update(status='resolved', resolved_by=f"{by} (finished the task)", resolved_at=stamp, resolved_task_id=task_id)
+    elif not now_done and risk.get('resolved_task_id') == task_id:
+        risk.update(status='mitigating')
+        for k in ('resolved_by', 'resolved_at', 'resolved_task_id'):
+            risk.pop(k, None)
+    else:
+        return
+    risk['updated_at'] = stamp
+    risks[i] = risk
+    ref.update({'risks': risks})
+    _log(meeting_id, 'System', f"Risk '{risk.get('title', '')}' is now {risk['status']} because the task '{task.get('title', '')}' was {'finished' if now_done else 'reopened'}")
+
+
 def _now():
     return datetime.now(timezone.utc)
 
@@ -156,6 +200,7 @@ def update_task_status(task_id: str, data: TaskStatusUpdate, user: dict = Depend
     if data.escalated_to:
         updates['escalated_to'] = data.escalated_to
 
+    _sync_risk(task_id, task, data.status == 'done', user.get('name', 'Someone'))
     task_ref.update(updates)
     _log(task.get('meeting_id'), 'System', f"Task '{task.get('title', '')}' status changed to '{data.status}' by {user.get('name', 'a user')}")
 
@@ -181,6 +226,7 @@ def update_progress(task_id: str, data: ProgressUpdate, user: dict = Depends(get
         updates['status'] = 'in_progress'
     if task.get('acceptance') == 'pending' and is_assignee(task, user):
         updates.update(acceptance='accepted', acceptedAt=entry['at'])
+    _sync_risk(task_id, task, updates.get('status', task.get('status')) == 'done', user.get('name', 'Someone'))
     task_ref.update(updates)
     _log(task.get('meeting_id'), 'System', f"{user.get('name', 'Someone')} set '{task.get('title', '')}' to {data.progress}%"
                                            + (f": {data.note.strip()}" if data.note.strip() else ''))

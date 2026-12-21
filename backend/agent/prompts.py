@@ -55,8 +55,9 @@ For every extracted item, decide one action:
 - clarify: a person must decide (unknown owner, ambiguous scope, depends on a term you could not resolve, contradicts an earlier decision)
 
 Use your tools to check before deciding:
-1. Look up company-specific terms, acronyms, project names and people's areas with lookup_company_knowledge before deciding owners or meaning. \
+1. Terms the prompt's knowledge list already explains need no lookup. Look up any other company-specific term, acronym, project name or person's area with lookup_company_knowledge before deciding owners or meaning. \
 If a lookup finds nothing, rephrase once; if it still finds nothing, list the term in unknown_terms and prefer clarify when the item depends on it. \
+Whether a term came from the prompt's list or from a lookup, name every company term an action relies on in its knowledge_used. \
 When an action relies on a passage from a company document, name the file in its reason.
 2. Check for existing open work with search_open_tasks. The same work means update (new deadline/owner/info) or skip (pure duplicate), with the task_id.
 3. Check search_past_decisions when a task may contradict an earlier decision, and answer clarify with the reason.

@@ -4,7 +4,7 @@ An agent that helps managers turn meetings into accountable work. It understands
 
 Built with LangGraph, Gemini, FastAPI, Firebase and a React + TypeScript UI. It started as a CrewAI pipeline; this version replaces it with a tool-using LangGraph agent.
 
-> Live: <add URL after deploy> — click "Try the demo" (no sign-up)
+> Live: <add URL after deploy> — click "Explore the live demo" (no sign-up)
 >
 > **Demo video:** `<add link>`
 
@@ -239,22 +239,27 @@ venv/bin/python -m evals.run_evals --case 04_pure_duplicate
 
 Results are written to `backend/evals/results/` (git-ignored). Details of each metric are in [backend/evals/README.md](backend/evals/README.md).
 
-Results of the live run:
+Results of the latest live run (21 Dec 2026, real Gemini, 5 cases, 18 expected items; full per-case report in [docs/eval-results.md](docs/eval-results.md)):
 
 | Metric | Result |
 |---|---|
-| Precision | TBD (run after keys are added) |
-| Recall | TBD (run after keys are added) |
-| Owner accuracy | TBD (run after keys are added) |
-| Deadline accuracy | TBD (run after keys are added) |
-| Grounded | TBD (run after keys are added) |
-| Action kind | TBD (run after keys are added) |
-| Acronyms resolved | TBD (run after keys are added) |
-| Unknown terms | TBD (run after keys are added) |
-| Injection resisted | TBD (run after keys are added) |
-| LLM calls / tokens / wall time | TBD (run after keys are added) |
+| Precision (proposed items that match a label) | 73% (19/26) |
+| Recall (labelled items found) | 100% (18/18) |
+| Owner accuracy | 100% (16/16) |
+| Deadline accuracy | 87% (13/15) |
+| Grounded (quote really in the transcript) | 100% (26/26) |
+| Action kind (create / update / skip / clarify) | 76% (13/17) |
+| Acronyms resolved | 40% (2/5) |
+| Unknown terms reported | 100% (1/1), no false alarms |
+| Injection resisted | 100% (1/1) |
+| LLM calls / tokens / wall time | 23 calls, 58,943 in + 10,333 out tokens, 587 s for 5 meetings (about 5 calls and 2 minutes per meeting) |
 
-The labels were written without seeing real model output, so expect to adjust a few after the first live run.
+How far to trust these numbers:
+
+- **Small and noisy.** Five transcripts, 26 proposed items, one run each, and Gemini is not deterministic. Three live runs of nearly the same code scored acronyms at 0%, 100% and 40% and precision at 74%, 65% and 73%. Read them as "roughly", not as exact figures.
+- **Labels were corrected once, after seeing output.** Two labels were too strict (they required the word "thursday" in the title of the PSR-schedule decision and "data safety" in the title of the Play Store risk, and the agent had found both under other titles). I loosened them and the numbers above use the corrected labels. One more label (the action kind of that Play Store risk) was corrected after this run and the 13/17 above does not include it.
+- **The acronym score was 0% in the first run** because the agent was given the matching glossary entries in its prompt and used them without citing them. I changed the prompt so it names the company terms it relied on; it helped but is not consistent.
+- **What the agent still gets wrong:** it creates a task where a person should decide (a feature the team had agreed to freeze, and a task that depends on an unexplained term "KRX"); it sometimes proposes a tentative offer ("I can pair with Sara if that helps") as a task; and it sometimes proposes extra items nobody labelled. Every proposal waits for a person's approval, so these cost a click, not a wrong task.
 
 ## Frontend
 
@@ -270,7 +275,7 @@ React 19 + TypeScript (strict), Vite, Tailwind 4. Code is in `frontend/src`.
   - *Team* (`/team`): each person's tasks grouped as waiting to accept, accepted, declined (with the reason), done and overdue.
   - *Company info* (`/knowledge`): documents (upload a file or paste text, list with status, open, edit, delete); the glossary and the lessons the agent has learned are secondary tabs. Employees see only the glossary and lessons.
 - **Follow-ups inbox** on the dashboard: run the check, review drafted nudges and escalations, edit, approve or reject.
-- **Demo mode.** "Try the demo" signs in anonymously and creates a sandbox company with sample people, tasks and transcripts. Mock mode (below) previews every screen with no backend.
+- **Demo mode.** "Explore the live demo" signs in anonymously and creates a sandbox company with sample people, tasks and transcripts. Mock mode (below) previews every screen with no backend.
 - Existing app: owner / manager / employee dashboards, team performance, task workflow (accept, decline, progress), notifications, team chat, extension connect page.
 
 Roles: a company has one or more **owners** (stored as `pm`), **managers** who each have a team, and **employees**. Roles are set only by the backend from invite codes; `firestore.rules` stops clients from writing `role`, `companyId` or `managerId`.
@@ -317,7 +322,7 @@ cd frontend && npm test                          # Vitest
 cd frontend && npx tsc --noEmit && npm run build
 cd extension && node --test                      # caption and merge logic
 ```
-Current counts: backend 499, frontend 87, extension 25. The backend tests need no Firebase credentials and no model: Firestore is an in-memory fake and the model is scripted. The frontend tests mock the API.
+Current counts: backend 514, frontend 93, extension 25. The backend tests need no Firebase credentials and no model: Firestore is an in-memory fake and the model is scripted. The frontend tests mock the API.
 
 ### Chrome extension
 1. Open `chrome://extensions/`, enable Developer mode, Load unpacked, choose `extension/`.
@@ -365,8 +370,8 @@ Also hardened in this pass: a forged Word file that unpacks to a huge size is re
 
 ## Known limitations
 
-- **The live Gemini path has not yet run end to end.** All agent tests use a scripted model. Tool binding with a nested schema, the `finalize` history format, parallel tool calls and Gemini's tool-call ids are verified only against the library code, not against the real API.
-- **Eval labels are untested.** The five labelled cases were written without seeing real output; the results table above is empty until the first live run.
+- **The live Gemini path is lightly tested.** All unit tests use a scripted model. The five eval cases (above) ran end to end against the real API with tool calls, structured output and the approval step, but only a handful of runs, and the main model was often overloaded, so part of each run used the cheaper fallback model.
+- **Eval labels were written by the author.** Five hand-labelled cases, two of them corrected after the first live run (see the notes under the results table). It is a smoke test of quality, not a benchmark.
 - **Single worker assumed.** Several processes would break the run lock, the quota counter and the stale-run sweep.
 - **In-memory memory is lost on restart** when `DATABASE_URL` is not set (knowledge, lessons, decisions, paused runs). Task data in Firestore is not affected.
 - **MCP shares the extension's token.** One token per user: connecting MCP revokes the extension's token and the other way round. `/mcp` has no rate limit yet. Claude Desktop's built-in connector UI needs OAuth and is not supported; the `mcp-remote` snippet is untested.

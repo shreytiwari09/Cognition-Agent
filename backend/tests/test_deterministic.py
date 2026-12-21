@@ -73,3 +73,16 @@ def test_candidates_are_the_people_a_name_could_mean():
     assert ids("Pri") == ["p"]
     for nobody in ("unknown", "unassigned", "", "me", "the design team", "Zoltan"):
         assert ids(nobody) == [], nobody
+
+
+# A Monday: the phrases below used to collapse to the meeting date (EOD Friday) or the wrong month end (next month)
+@pytest.mark.parametrize("phrase,expected", [
+    ("EOD Friday", "2026-12-25"), ("EOD tomorrow", "2026-12-22"), ("end of day tomorrow", "2026-12-22"),
+    ("close of business Thursday", "2026-12-24"), ("EOD", "2026-12-21"), ("end of day", "2026-12-21"),
+    ("by end of today", "2026-12-21"), ("tonight", "2026-12-21"),
+    ("end of the month", "2026-12-31"), ("end of next month", "2027-01-31"),
+    ("end of this week", "2026-12-25"), ("end of next week", "2027-01-01"), ("by Friday", "2026-12-25"),
+])
+def test_spoken_deadlines_resolve_to_the_day_that_was_said(phrase, expected):
+    from agent.deterministic import resolve_deadline
+    assert resolve_deadline(phrase, datetime(2026, 12, 21, 10, 0)) == expected

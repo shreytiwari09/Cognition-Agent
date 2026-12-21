@@ -1,3 +1,4 @@
+import ThemeToggle from '../components/ThemeToggle'
 import { useState, useEffect } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -5,6 +6,7 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithPopup,
   GoogleAuthProvider,
   getAdditionalUserInfo,
@@ -36,7 +38,13 @@ function friendlyError(code?: string) {
     case 'auth/weak-password':        return 'Password must be at least 6 characters.'
     case 'auth/invalid-email':        return 'Invalid email address.'
     case 'auth/too-many-requests':    return 'Too many attempts. Try again later.'
-    default:                          return 'Something went wrong. Try again.'
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request': return 'The Google window closed before sign-in finished. Try again. If it keeps closing, allow pop-ups and third-party cookies for this site, or use Chrome.'
+    case 'auth/popup-blocked':        return 'Your browser blocked the Google window. Allow pop-ups for this site and try again.'
+    case 'auth/operation-not-allowed': return 'This sign-in method is not switched on in Firebase.'
+    case 'auth/unauthorized-domain':  return 'This web address is not on Firebase\'s allowed list (Authentication, Settings, Authorized domains).'
+    case 'auth/network-request-failed': return 'Network error. Check your connection and try again.'
+    default:                          return code ? `Something went wrong (${code}). Try again.` : 'Something went wrong. Try again.'
   }
 }
 
@@ -44,20 +52,20 @@ function friendlyError(code?: string) {
 function AuthLayout({ children }: { children: ReactNode }) {
   useDocumentTitle('Sign in')
   return (
-    <div className="min-h-screen bg-canvas grid lg:grid-cols-2">
-      <div className="flex flex-col px-6 sm:px-12 py-8">
-        <a href="/" className="self-start"><Logo /></a>
-        <div className="flex-1 flex items-center justify-center py-10">
+    <div className="min-h-screen lg:h-screen bg-canvas grid lg:grid-cols-2 lg:overflow-hidden">
+      <div className="flex flex-col px-6 sm:px-12 py-5 lg:overflow-y-auto">
+        <div className="flex items-center justify-between"><a href="/" className="self-start"><Logo /></a><ThemeToggle /></div>
+        <div className="flex-1 flex items-center justify-center py-4">
           <div className="w-full max-w-md">{children}</div>
         </div>
-        <p className="text-[12px] text-ink-3">© Cognition MeetingOS</p>
+        <p className="text-[12px] text-ink-3 [@media(max-height:780px)]:hidden">© Cognition MeetingOS</p>
       </div>
-      <div className="hidden lg:flex p-4">
-        <div className="flex-1 rounded-[36px] bg-panel text-white p-12 flex flex-col justify-between relative overflow-hidden">
-          <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-coral/30 blur-3xl" />
+      <div className="hidden lg:flex p-3">
+        <div className="flex-1 rounded-[28px] bg-panel text-white p-8 xl:p-10 flex flex-col justify-between gap-6 relative overflow-hidden">
+          
           <div className="relative">
             <p className="eyebrow text-coral mb-4">AI meeting intelligence</p>
-            <h2 className="text-headline-xl leading-tight">Turn meetings into<br />accountable execution.</h2>
+            <h2 className="text-[2.25rem] xl:text-headline-xl leading-tight">Turn meetings into<br />accountable execution.</h2>
             <p className="text-body-lg text-ink-3 mt-4 max-w-md">An AI agent reads every meeting, checks your team and open tasks, and proposes tasks with the exact words they came from. You approve the plan before anything is saved.</p>
           </div>
           <div className="relative grid gap-3">
@@ -186,6 +194,28 @@ export default function Login() {
     }
   }
 
+  // ── Forgot password ──────────────────────────────────────────────────────────
+  // Firebase emails a reset link. The answer is the same whether or not the address has an account, so the form
+  // cannot be used to find out who is registered.
+  async function handleForgotPassword() {
+    setError('')
+    setInfo('')
+    if (!email.trim()) return setError('Type your email address above, then press "Forgot password?".')
+    setLoading(true)
+    try {
+      await sendPasswordResetEmail(auth, email.trim())
+      setInfo(`If an account exists for ${email.trim()}, we sent a link to reset the password. Check your inbox and spam folder.`)
+    } catch (err) {
+      if (errorCode(err) === 'auth/user-not-found') {
+        setInfo(`If an account exists for ${email.trim()}, we sent a link to reset the password. Check your inbox and spam folder.`)
+      } else {
+        setError(friendlyError(errorCode(err)))
+      }
+    } finally {
+      setLoading(false)
+    }
+  }
+
   // ── Google ───────────────────────────────────────────────────────────────────
   // Firebase's Google login always creates an account if there isn't one. On the Sign in tab we undo that
   // (delete the account Firebase just made) and point the person to Sign up instead.
@@ -194,7 +224,11 @@ export default function Login() {
     setInfo('')
     setLoading(true)
     try {
-      const cred = await signInWithPopup(auth, new GoogleAuthProvider())
+      // Always show Google's account picker. Without this Google reuses the account that is already signed in to it,
+      // so after logging out, "Sign in with Google" would log the same person straight back in.
+      const provider = new GoogleAuthProvider()
+      provider.setCustomParameters({ prompt: 'select_account' })
+      const cred = await signInWithPopup(auth, provider)
       const isNew = getAdditionalUserInfo(cred)?.isNewUser
       if (isNew && mode === 'signin') {
         const who = cred.user.email
@@ -214,7 +248,8 @@ export default function Login() {
       }
       redirectOrSetupCompany(await refreshProfile())
     } catch (err) {
-      if (errorCode(err) !== 'auth/popup-closed-by-user') setError(friendlyError(errorCode(err)))
+      console.error('Google sign-in failed:', err)
+      setError(friendlyError(errorCode(err)))
     } finally {
       setLoading(false)
     }
@@ -258,14 +293,14 @@ export default function Login() {
 
   return (
     <AuthLayout>
-      <h1 className="text-headline-lg text-ink">{signup ? 'Create your account' : 'Welcome back'}</h1>
-      <p className="text-body-md text-ink-2 mt-2 mb-6">{signup ? 'Then register your company or join one with an invite code.' : 'Sign in to see your meetings and tasks.'}</p>
+      <h1 className="text-headline-lg text-ink">{signup ? 'Create your account' : 'Sign in'}</h1>
+      <p className="text-body-md text-ink-2 mt-1.5 mb-4 [@media(max-height:780px)]:hidden">{signup ? 'Then register your company or join one with an invite code.' : 'Sign in to see your meetings and tasks.'}</p>
 
-      <div className="bento p-6 sm:p-8">
-        <Segmented value={mode} onChange={m => { setMode(m); setError('') }} className="w-full mb-6 [&>button]:flex-1"
+      <div className="bento p-5 sm:p-6 [@media(max-height:780px)]:mt-3">
+        <Segmented value={mode} onChange={m => { setMode(m); setError('') }} className="w-full mb-4 [&>button]:flex-1"
                    options={[{ value: 'signin', label: 'Sign in' }, { value: 'signup', label: 'Sign up' }]} />
 
-        <form onSubmit={signup ? handleSignUp : handleSignIn} className="flex flex-col gap-4">
+        <form onSubmit={signup ? handleSignUp : handleSignIn} className="flex flex-col gap-2.5">
           {signup && (
             <label className="flex flex-col gap-1.5">
               <span className="eyebrow text-ink-2">Full name</span>
@@ -280,6 +315,12 @@ export default function Login() {
             <span className="eyebrow text-ink-2">Password</span>
             <input className="field" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters"
                    autoComplete={signup ? 'new-password' : 'current-password'} required />
+            {!signup && (
+              <button type="button" onClick={handleForgotPassword} disabled={loading}
+                      className="self-end text-[13px] font-semibold text-coral-deep underline underline-offset-2 disabled:opacity-50">
+                Forgot password?
+              </button>
+            )}
           </label>
           {signup && (
             <label className="flex flex-col gap-1.5">
@@ -308,7 +349,7 @@ export default function Login() {
           </button>
         </form>
 
-        <div className="flex items-center gap-3 my-5">
+        <div className="flex items-center gap-3 my-4">
           <div className="flex-1 h-px bg-surface-container-high" /><span className="text-[12px] text-ink-3">or</span><div className="flex-1 h-px bg-surface-container-high" />
         </div>
 

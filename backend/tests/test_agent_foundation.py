@@ -354,7 +354,12 @@ async def test_init_memory_replaces_lazily_created_instances_when_database_url_i
     events = []
 
     class FakePool:
+        @staticmethod
+        async def check_connection(conn):   # the real pool's connection test, passed as `check=`
+            return None
+
         def __init__(self, url, **kwargs):
+            assert kwargs['check'] is FakePool.check_connection   # a stale Neon connection is tested before it is used
             events.append(('pool', url, kwargs['kwargs']['autocommit']))
 
         async def open(self):
@@ -649,6 +654,29 @@ def test_create_task_without_a_deadline_or_owner_keeps_the_assemble_defaults(fak
     task_id = actions.create_task(company_id=CO, meeting=MEETING, meeting_id='m1', approved_by='Olivia', action={'title': 'Do a thing'})
     t = fake_db.data[f'tasks/{task_id}']
     assert (t['assigned_to'], t['owner_uid'], t['deadline'], t['deadline_date']) == ('unassigned', None, 'not specified', None)
+
+
+def test_replaying_create_task_leaves_the_task_as_it_is(fake_db):
+    """A retry or resume replays execute: the task it made the first time must not be reset."""
+    action = {'title': 'Ship pricing page', 'owner_name': 'Anika Rao', 'owner_uid': 'u1'}
+    task_id = actions.create_task(company_id=CO, meeting=MEETING, meeting_id='m1', approved_by='Olivia', action=action)
+    fake_db.data[f'tasks/{task_id}'].update(acceptance='accepted', status='done', progress=100)
+    assert actions.create_task(company_id=CO, meeting=MEETING, meeting_id='m1', approved_by='Olivia', action=action) == task_id
+    t = fake_db.data[f'tasks/{task_id}']
+    assert (t['acceptance'], t['status'], t['progress']) == ('accepted', 'done', 100)
+
+
+def test_replaying_update_task_does_not_log_the_mention_twice(fake_db):
+    seed_tasks(fake_db)
+    fake_db.data['users/u2'] = {'name': 'Rahul Verma', 'companyId': CO}
+    args = dict(company_id=CO, task_id='t1', meeting_id='m2', meeting_title='Sync', by='AI', note='deadline moved',
+                changes={'deadline_date': '2026-11-01', 'owner_uid': 'u2'})
+    actions.update_task(**args)
+    fake_db.data['tasks/t1']['acceptance'] = 'accepted'   # the new owner accepted before the replay
+    before = len(fake_db.data['tasks/t1']['updates'])
+    actions.update_task(**args)
+    t = fake_db.data['tasks/t1']
+    assert len(t['updates']) == before and t['acceptance'] == 'accepted'
 
 
 def test_update_task_rejects_another_companys_task(fake_db):

@@ -6,7 +6,7 @@ import type {
   ChatAnswer, ChatTurn, CompanyInfo, CompanyJoinResult, CreateCompanyInput, ExtensionStatus, ExtensionToken, Invite,
   InvitePreview, JoinCompanyInput, Meeting, MeetingDetailData, NewTaskInput, NotificationsResponse, AgentLog,
   InviteRole, Task, TaskEdits, TaskStatus, TaskValidation, TeamAnalytics, TeamMember, TranscriptUpload,
-  ApprovalDecision, CompanyDocument, CompanyDocumentDetail, DemoSample, TeamWorkMember, FollowupDecision, FollowupOtherRun, FollowupRun, KnowledgeBulkResult, KnowledgeInput, KnowledgeItem, Lesson, Quota, RunEvent, RunResponse, RunStatus, TraceSpan,
+  ApprovalDecision, RiskUpdate, CompanyDocument, CompanyDocumentDetail, DemoSample, TeamWorkMember, FollowupDecision, FollowupOtherRun, FollowupRun, KnowledgeBulkResult, KnowledgeInput, KnowledgeItem, Lesson, Quota, RunEvent, RunResponse, RunStatus, TraceSpan,
 } from './types'
 
 export const API_URL = (import.meta.env.VITE_API_URL || 'https://cognition-meetingos.onrender.com').replace(/\/$/, '')
@@ -45,6 +45,7 @@ export const updateTaskProgress = (id: string, data: { progress: number; note: s
 export const reassignTask       = (id: string, assignee: string): Res<Ack> => api.patch(`/tasks/${id}/assign`, { assignee })
 export const decideTask         = (id: string, accept: boolean, reason = ''): Res<Ack> => api.patch(`/tasks/${id}/acceptance`, { accept, reason })
 export const addMeetingTask     = (meetingId: string, data: NewTaskInput): Res<Ack> => api.post(`/meetings/${meetingId}/tasks`, data)
+export const updateRisk         = (meetingId: string, index: number, data: RiskUpdate): Res<Ack> => api.patch(`/meetings/${meetingId}/risks/${index}`, data)
 export const getNotifications   = (): Res<NotificationsResponse> => api.get('/notifications')
 export const exportAuditLog     = (): Res<Blob>                 => api.get('/analytics/export', { responseType: 'blob' })
 export const checkOverdueTasks  = (): Res<Ack>                  => api.post('/tasks/check-overdue')
@@ -52,6 +53,7 @@ export const regenerateSummary  = (id: string): Res<Ack>       => api.post(`/mee
 export const chatMeeting        = (id: string, data: { message: string; history: ChatTurn[] }): Res<ChatAnswer> => api.post(`/meetings/${id}/chat`, data)
 
 // Organization management
+export const getCompanyDirectory = (): Res<TeamMember[]>       => api.get('/companies/directory')
 export const getCompanyTeam     = (): Res<TeamMember[]>         => api.get('/companies/team')
 export const getCompanyInfo     = (): Res<CompanyInfo>          => api.get('/companies/info')
 export const connectExtension   = (): Res<ExtensionToken>       => api.post('/extension/token')

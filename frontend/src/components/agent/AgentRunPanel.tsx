@@ -403,13 +403,13 @@ export default function AgentRunPanel({ meetingId, status, run, view, busy = fal
         )}
       </div>
 
-      {usage && (
+      {usage && usage.llm_calls !== undefined && (   // the backend sends {} until the first model call has finished
         <div className="mt-5 pt-4 border-t border-surface-container flex flex-wrap items-center gap-x-4 gap-y-1 text-label-md text-ink-2">
           <span>{usage.llm_calls} LLM call{usage.llm_calls === 1 ? '' : 's'}</span>
           <span aria-hidden="true">·</span>
-          <span>{usage.input_tokens.toLocaleString()} in / {usage.output_tokens.toLocaleString()} out tokens</span>
+          <span>{(usage.input_tokens ?? 0).toLocaleString()} in / {(usage.output_tokens ?? 0).toLocaleString()} out tokens</span>
           <span aria-hidden="true">·</span>
-          <span>{usage.tool_calls} tool call{usage.tool_calls === 1 ? '' : 's'}</span>
+          <span>{usage.tool_calls ?? 0} tool call{usage.tool_calls === 1 ? '' : 's'}</span>
           {totalMs !== undefined && <><span aria-hidden="true">·</span><span>{formatMs(totalMs)} total</span></>}
         </div>
       )}

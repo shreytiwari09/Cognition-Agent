@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLiveRefresh } from '../hooks/useLiveRefresh'
 import {
   getCompanyTeam, getCompanyInfo, getInvites, createInvite, revokeInvite,
   removeTeamMember, updateMemberRole, assignManager,
@@ -6,7 +7,7 @@ import {
 import { detailMessage } from '../lib/errors'
 import { useToast } from '../contexts/ToastContext'
 import { useAuth } from '../contexts/AuthContext'
-import { Avatar, Chip, Icon, Loading, Segmented } from './ui'
+import { Avatar, Chip, Icon, Loading, Segmented, StatStrip } from './ui'
 import { ROLE_LABEL, shortDate } from '../lib/format'
 import type { CompanyInfo, Invite, InviteRole, Role, TeamMember, Tone } from '../types'
 
@@ -23,9 +24,10 @@ function InvitePanel({ isOwner, managers, userId }: { isOwner: boolean; managers
 
   useEffect(() => { load() }, [])
 
-  async function load() {
-    try { setInvites((await getInvites()).data) } catch { toast('Failed to load invites', 'error') }
+  async function load(silent = false) {
+    try { setInvites((await getInvites()).data) } catch { if (!silent) toast('Failed to load invites', 'error') }
   }
+  useLiveRefresh(() => { load(true) })
 
   async function handleCreate() {
     setCreating(true)
@@ -57,11 +59,11 @@ function InvitePanel({ isOwner, managers, userId }: { isOwner: boolean; managers
   }
 
   return (
-    <div className="bento p-6 sm:p-8">
-      <div className="flex items-start gap-3 mb-5">
-        <div className="w-10 h-10 rounded-full bg-coral-soft text-coral-deep flex items-center justify-center shrink-0"><Icon name="person_add" /></div>
+    <div className="bento p-4">
+      <div className="flex items-start gap-3 mb-4">
+        <div className="w-8 h-8 rounded-lg bg-coral-soft text-coral-deep flex items-center justify-center shrink-0"><Icon name="person_add" size={18} /></div>
         <div>
-          <p className="text-headline-sm text-ink">{isOwner ? 'Invite people' : 'Invite your team'}</p>
+          <p className="text-label-lg text-ink">{isOwner ? 'Invite people' : 'Invite your team'}</p>
           <p className="text-body-sm text-ink-2">
             {isOwner ? 'Invite managers first. Each manager then invites their own team. Codes expire after 7 days.'
                      : 'People who join with your code land in your team automatically. Codes expire after 7 days.'}
@@ -120,17 +122,18 @@ export default function TeamPanel() {
 
   useEffect(() => { fetchAll() }, [])
 
-  async function fetchAll() {
+  async function fetchAll(silent = false) {
     try {
       const [teamRes, infoRes] = await Promise.all([getCompanyTeam(), getCompanyInfo()])
       setTeam(teamRes.data)
       setInfo(infoRes.data)
     } catch {
-      toast('Failed to load team data', 'error')
+      if (!silent) toast('Failed to load team data', 'error')
     } finally {
       setLoading(false)
     }
   }
+  useLiveRefresh(() => { fetchAll(true) })
 
   const managers = team.filter(m => m.role === 'manager')
 
@@ -149,36 +152,29 @@ export default function TeamPanel() {
   const counts = team.reduce<Partial<Record<Role, number>>>((acc, m) => ({ ...acc, [m.role]: (acc[m.role] || 0) + 1 }), {})
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-5">
-        {[
-          { label: isOwner ? 'Company' : 'Your team', value: info?.name || '—', icon: 'apartment' },
-          { label: 'Members', value: team.length, icon: 'group' },
-          { label: 'Managers', value: counts.manager || 0, icon: 'supervisor_account' },
-          { label: 'Employees', value: counts.employee || 0, icon: 'badge' },
-        ].map(s => (
-          <div key={s.label} className="bento p-5">
-            <div className="flex items-center justify-between"><p className="text-label-md text-ink-2">{s.label}</p><Icon name={s.icon} size={18} className="text-ink-3" /></div>
-            <p className="text-headline-md text-ink mt-2 truncate">{s.value}</p>
-          </div>
-        ))}
-      </div>
+    <div className="flex flex-col gap-4">
+      <StatStrip items={[
+        { label: isOwner ? 'Company' : 'Your team', value: <span className="text-headline-sm">{info?.name || '—'}</span> },
+        { label: 'Members', value: team.length },
+        { label: 'Managers', value: counts.manager || 0 },
+        { label: 'Employees', value: counts.employee || 0 },
+      ]} />
 
       <InvitePanel isOwner={isOwner} managers={managers} userId={userProfile?.uid ?? ''} />
 
       <div className="bento overflow-hidden">
-        <div className="px-6 sm:px-8 py-5 border-b border-surface-container flex items-center justify-between">
-          <p className="text-headline-sm text-ink">{isOwner ? 'Everyone in the company' : 'You and your team'}</p>
+        <div className="px-4 py-3 border-b border-black/8 flex items-center justify-between">
+          <p className="text-label-lg text-ink">{isOwner ? 'Everyone in the company' : 'You and your team'}</p>
           <span className="text-body-sm text-ink-2">{team.length} people</span>
         </div>
         {team.length === 0 ? (
           <p className="text-center py-12 text-body-md text-ink-3">No team members yet. Create an invite above.</p>
         ) : (
-          <div className="divide-y divide-surface-container">
+          <div className="divide-y divide-black/8">
             {team.map(member => {
               const editable = isOwner && member.uid !== userProfile?.uid && member.role !== 'pm'
               return (
-                <div key={member.uid} className="px-6 sm:px-8 py-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+                <div key={member.uid} className="px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-3">
                   <div className="flex items-center gap-3 min-w-0 flex-1 basis-56">
                     <Avatar name={member.name} size={38} />
                     <div className="min-w-0">

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import ApprovalCards from './ApprovalCards'
@@ -122,5 +122,26 @@ describe('ApprovalCards', () => {
     await user.click(card.getByRole('button', { name: /Save edit/ }))
     await user.click(screen.getByRole('button', { name: /Submit/ }))
     expect(onSubmit).toHaveBeenCalledWith([{ action_id: 'a9', decision: 'edit', edits: { owner_uid: 'u-new' } }])
+  })
+
+  it('lets the manager turn a decision into a task and assign it, and assign a task that has no owner', async () => {
+    const { onSubmit, card } = setup()
+    const user = userEvent.setup()
+    // A decision is only a record: it says so, and offers to become a task
+    expect(card('Hold the launch').getByText(/not a task, so it has no owner or deadline/)).toBeInTheDocument()
+    await user.click(card('Hold the launch').getByRole('button', { name: 'Make it a task' }))
+    expect(card('Hold the launch').getByText(/On submit this creates a task/)).toBeInTheDocument()
+    await user.selectOptions(card('Hold the launch').getByLabelText('Assign Hold the launch'), 'u-rahul')
+    fireEvent.change(card('Hold the launch').getByLabelText('Due date for Hold the launch'), { target: { value: '2026-02-03' } })
+    expect(card('Hold the launch').getByText(/creates a task for Rahul Verma, due Feb 3/)).toBeInTheDocument()
+    // A task nobody was named for can be assigned right on the card
+    await user.selectOptions(card('Look into PSR').getByLabelText('Assign Look into PSR'), 'u-anika')
+    expect(card('Look into PSR').getByText('Edited')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Approve all remaining/ }))
+    await user.click(screen.getByRole('button', { name: /Submit/ }))
+    const sent = onSubmit.mock.calls[0][0]
+    expect(sent.find((d: { action_id: string }) => d.action_id === 'a3').edits).toEqual({ as_task: true, owner_uid: 'u-rahul', deadline: '2026-02-03' })
+    expect(sent.find((d: { action_id: string }) => d.action_id === 'a2').edits).toEqual({ owner_uid: 'u-anika' })
   })
 })

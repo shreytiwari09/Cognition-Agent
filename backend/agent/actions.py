@@ -57,7 +57,12 @@ def create_task(*, company_id: str, meeting: dict, meeting_id: str, action: dict
         "validatedAt": now,
     }
     task_id = task_doc_id(meeting_id, title)
-    db.collection("tasks").document(task_id).set(task)
+    ref = db.collection("tasks").document(task_id)
+    # The id is stable per meeting and title, so a retry or resume that replays this step finds the task it already made:
+    # leave it alone, so its acceptance, progress and status are not reset
+    if ref.get().exists:
+        return task_id
+    ref.set(task)
     return task_id
 
 
@@ -72,6 +77,10 @@ def update_task(*, company_id: str, task_id: str, meeting_id: str, meeting_title
         raise ValueError(f"Task {task_id} does not belong to this company")
     if not in_team_scope(task, team_manager_id):
         raise ValueError(f"Task {task_id} belongs to another team")
+
+    note_text = f"Mentioned again in '{meeting_title}': {note}".strip()
+    if any(e.get("meeting_id") == meeting_id and e.get("note") == note_text for e in (task.get("updates") or [])):
+        return   # this meeting's update was already applied (a retry or resume replayed the step)
 
     updates = {k: v for k, v in changes.items() if k in UPDATABLE_FIELDS}
     if "owner_uid" in updates and (updates["owner_uid"] or None) != task.get("owner_uid"):
@@ -91,7 +100,7 @@ def update_task(*, company_id: str, task_id: str, meeting_id: str, meeting_title
         updates["assigned_to"] = updates["assigned_to"].strip().lower()
         updates["acceptance"] = "pending"
         updates["declineReason"] = admin_firestore.DELETE_FIELD
-    entry = {"progress": task.get("progress", 0), "note": f"Mentioned again in '{meeting_title}': {note}".strip(),
+    entry = {"progress": task.get("progress", 0), "note": note_text,
              "by": by, "at": _now(), "meeting_id": meeting_id}
     updates["updates"] = (task.get("updates") or [])[-19:] + [entry]
     ref.update(updates)

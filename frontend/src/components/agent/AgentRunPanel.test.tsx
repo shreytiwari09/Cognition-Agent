@@ -83,6 +83,13 @@ describe('AgentRunPanel', () => {
     expect(onRetry).toHaveBeenCalledOnce()
   })
 
+  it('does not crash while the run is still going and the backend has not reported usage yet (usage is {})', () => {
+    const early = { ...RUN, status: 'processing', usage: {} } as unknown as RunInfo
+    render(<AgentRunPanel meetingId="m1" status="processing" run={early} view={foldEvents([])} onStop={() => {}} />)
+    expect(screen.getByRole('list', { name: 'Agent steps' })).toBeInTheDocument()
+    expect(screen.queryByText(/LLM call/)).not.toBeInTheDocument()
+  })
+
   it('shows the usage footer and the trace waterfall with its table', async () => {
     const usage = { llm_calls: 4, input_tokens: 9840, output_tokens: 1260, tool_calls: 5, latency_ms_by_node: { extract: 6000, planner: 4000 } }
     render(<AgentRunPanel meetingId="m1" status="completed" run={{ ...RUN, status: 'completed', usage }} view={view} />)

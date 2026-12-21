@@ -31,7 +31,8 @@ def my_notifications(user: dict = Depends(get_current_user)):
 
     for snap in snaps:
         t, tid = snap.to_dict(), snap.id
-        link = f"/meeting/{t.get('meeting_id')}"
+        link = f"/meeting/{t['meeting_id']}" if t.get('meeting_id') else '/meetings'
+        task_link = f"{link}?task={tid}" if t.get('meeting_id') else '/team'   # opens the meeting scrolled to this task
         at = _iso(t.get('statusUpdatedAt') or t.get('declinedAt') or t.get('createdAt'))
         mine = is_mine(t)
         if mine and t.get('acceptance') == 'pending' and t.get('status') != 'done':
@@ -46,11 +47,18 @@ def my_notifications(user: dict = Depends(get_current_user)):
                 items.append({'id': f'due:{tid}:{due}', 'kind': 'due', 'severity': 'warning', 'at': _iso(datetime.combine(due - timedelta(days=2), datetime.min.time(), timezone.utc)),
                               'link': '/employee', 'title': 'Due soon', 'body': f"“{t.get('title', '')}” is due {'today' if due == today else due.strftime('%b %d')}."})
         if staff and can_manage_task(user, t, reports):
-            if t.get('acceptance') == 'declined':
-                items.append({'id': f'declined:{tid}', 'kind': 'declined', 'severity': 'critical', 'at': _iso(t.get('declinedAt')), 'link': link,
+            who = (t.get('assigned_to') or 'Someone').title()
+            if t.get('status') == 'escalated':   # the assignee flagged it as blocked: their manager needs to step in
+                items.append({'id': f'escalated:{tid}', 'kind': 'escalated', 'severity': 'critical', 'at': at, 'link': task_link,
+                              'title': 'Task escalated', 'body': f"{who} escalated “{t.get('title', '')}”. It needs your attention."})
+            elif t.get('status') == 'done' and not mine and isinstance(t.get('completedAt'), datetime) and t['completedAt'] > now - timedelta(days=7):
+                items.append({'id': f'done:{tid}', 'kind': 'done', 'severity': 'info', 'at': _iso(t['completedAt']), 'link': task_link,
+                              'title': 'Task completed', 'body': f"{who} finished “{t.get('title', '')}”."})
+            elif t.get('acceptance') == 'declined':
+                items.append({'id': f'declined:{tid}', 'kind': 'declined', 'severity': 'critical', 'at': _iso(t.get('declinedAt')), 'link': task_link,
                               'title': 'Task declined', 'body': t.get('review_reason') or f"“{t.get('title', '')}” was declined."})
             elif t.get('needs_review') and t.get('validated') == 'pending':
-                items.append({'id': f'review:{tid}', 'kind': 'review', 'severity': 'warning', 'at': _iso(t.get('createdAt')), 'link': link,
+                items.append({'id': f'review:{tid}', 'kind': 'review', 'severity': 'warning', 'at': _iso(t.get('createdAt')), 'link': task_link,
                               'title': 'Needs your approval', 'body': f"“{t.get('title', '')}”: {t.get('review_reason') or 'flagged by the agents'}"})
 
     if staff:
@@ -58,6 +66,15 @@ def my_notifications(user: dict = Depends(get_current_user)):
         for snap in visible_meetings(user):
             m = snap.to_dict()
             when = m.get('createdAt') or m.get('date')   # news is about the upload, not the day the meeting was held
+            if user['role'] == 'pm' or user['uid'] in (m.get('uploadedBy'), m.get('teamManagerId')):
+                for i, r in enumerate(m.get('risks') or []):   # an unresolved risk stays on the bell until someone acts on it
+                    if r.get('status', 'open') == 'resolved':
+                        continue
+                    high = r.get('severity') == 'high'
+                    items.append({'id': f'risk:{snap.id}:{i}', 'kind': 'risk', 'severity': 'critical' if high else 'warning',
+                                  'at': _iso(r.get('updated_at') or when), 'link': f'/meeting/{snap.id}',
+                                  'title': 'High risk raised' if high else 'Risk raised',
+                                  'body': f"“{r.get('title', '')}” in “{m.get('title', '')}”: " + ('being handled' if r.get('status') == 'mitigating' else 'needs an owner or a task.' if not r.get('owner_uid') else f"owned by {r.get('owner_name') or 'someone'}.")})
             if (m.get('status') == 'awaiting_approval' and user['uid'] in (m.get('uploadedBy'), m.get('teamManagerId'))
                     and isinstance(when, datetime)):   # a plan waits for the person who uploaded the meeting and its team manager, however old
                 items.append({'id': f'approval:{snap.id}', 'kind': 'approval', 'severity': 'warning', 'at': _iso((m.get('run') or {}).get('finished_at') or when),

@@ -60,17 +60,19 @@ function DraftCard({ draft, message, choice, onMessage, onChoice }: {
       {draft.assignee_name && (
         <p className="flex items-center gap-2 text-body-sm text-ink-2 mt-2"><Avatar name={draft.assignee_name} size={22} />{draft.assignee_name}</p>
       )}
-      <label className="flex flex-col gap-1.5 mt-3">
+      <div className="md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-end gap-3 mt-3">
+      <label className="flex flex-col gap-1.5">
         <span className="eyebrow text-ink-2">Message to post</span>
-        <textarea className="field min-h-[72px] resize-y" aria-label={`Message for ${draft.task_title}`} value={message} onChange={e => onMessage(e.target.value)} />
+        <textarea className="field min-h-[56px] resize-y" aria-label={`Message for ${draft.task_title}`} value={message} onChange={e => onMessage(e.target.value)} />
       </label>
-      {draft.reason && <p className="text-body-sm text-ink-2 mt-2"><b className="text-ink">Why:</b> {draft.reason}</p>}
-      <div className="flex gap-2 mt-3">
+      <div className="flex gap-2 mt-3 md:mt-0">
         <button type="button" aria-pressed={choice === 'approve'} aria-label={`Approve: ${draft.task_title}`} onClick={() => onChoice('approve')}
                 className={`btn btn-sm ${choice === 'approve' ? 'btn-primary' : 'btn-outline'}`}><Icon name="check" size={16} />Approve</button>
         <button type="button" aria-pressed={choice === 'reject'} aria-label={`Reject: ${draft.task_title}`} onClick={() => onChoice('reject')}
                 className={`btn btn-sm ${choice === 'reject' ? 'btn-dark' : 'btn-outline'}`}><Icon name="close" size={16} />Reject</button>
       </div>
+      </div>
+      {draft.reason && <p className="text-body-sm text-ink-2 mt-2"><b className="text-ink">Why:</b> {draft.reason}</p>}
     </li>
   )
 }
@@ -201,16 +203,16 @@ export default function FollowupsInbox() {
   const notes = [...new Set(latest?.warnings ?? [])]
 
   return (
-    <section className="bento p-6 mb-8 anim-fade-up" aria-label="Follow-ups">
+    <section className="bento p-4 mb-5 anim-fade-up" aria-label="Follow-ups">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-coral-soft text-coral-deep flex items-center justify-center"><Icon name="forward_to_inbox" /></div>
+          <div className="w-8 h-8 rounded-lg bg-coral-soft text-coral-deep flex items-center justify-center"><Icon name="forward_to_inbox" size={18} /></div>
           <div>
-            <p className="text-headline-sm text-ink">Follow-ups</p>
+            <p className="text-label-lg text-ink">Follow-ups</p>
             <p className="text-body-sm text-ink-2">The agent drafts nudges for overdue work. Nothing is posted until you approve it.</p>
           </div>
         </div>
-        <button className="btn btn-secondary" disabled={busy} onClick={start}>
+        <button className="btn btn-outline btn-sm" disabled={busy} onClick={start}>
           <Icon name={starting || running ? 'progress_activity' : 'play_arrow'} size={18} className={starting || running ? 'anim-spin' : ''} />
           {running ? 'Checking…' : 'Run follow-up check'}
         </button>

@@ -1,9 +1,14 @@
-import { Fragment, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { getMeeting } from '../api'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { getMeeting, regenerateSummary } from '../api'
+import { useAuth } from '../contexts/AuthContext'
+import { useToast } from '../contexts/ToastContext'
+import { ChatPanel } from '../components/MeetingChatPanel'
 import { useMeetings } from '../hooks/useMeetings'
 import ErrorBanner from '../components/ErrorBanner'
 import Transcript from '../components/Transcript'
+import { Markdown } from '../components/Minutes'
+import { parseSections } from '../lib/minutes'
 import { Chip, EmptyState, Icon, Loading, SectionHeader, Segmented, Spinner } from '../components/ui'
 import { detailMessage } from '../lib/errors'
 import { MEETING_STATUS, TASK_STATUS, dayKey, meetingDay, titleCase } from '../lib/format'
@@ -18,31 +23,73 @@ const TASKS_SHOWN = 3
 
 const peopleOf = (m: Meeting) => [...(m.participant_names || []), ...(m.tasks || []).map(t => t.owner_name || '')].filter(Boolean)
 
-interface Loaded { text?: string; error?: string }
+type Tab = 'minutes' | 'transcript'
+interface Loaded { text?: string; mom?: string; error?: string }
 
-function MeetingRows({ meeting, open, transcript, onToggle, onRetry }: {
+// The minutes of a meeting, section by section, right under its row. Owners and managers can copy and rewrite them.
+function MinutesBody({ mom, meetingId, canManage, regenerating, onRegenerate }: {
+  mom?: string; meetingId: string; canManage: boolean; regenerating: boolean; onRegenerate: () => void
+}) {
+  const { toast } = useToast()
+  const sections = mom && mom.includes('## ') ? parseSections(mom) : []
+  const rewrite = canManage && (
+    <button type="button" disabled={regenerating} className="btn btn-secondary btn-sm" onClick={onRegenerate}>
+      <Icon name={regenerating ? 'progress_activity' : mom ? 'refresh' : 'auto_awesome'} size={16} className={regenerating ? 'anim-spin' : ''} />
+      {regenerating ? 'Writing minutes…' : mom ? 'Regenerate' : 'Generate minutes'}
+    </button>
+  )
+  if (!mom) return (
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="text-body-sm text-ink-2">No minutes yet.</p>{rewrite}
+    </div>
+  )
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => { void navigator.clipboard.writeText(mom); toast('Minutes copied', 'success') }}><Icon name="content_copy" size={16} />Copy</button>
+        {rewrite}
+        <Link to={`/meeting/${meetingId}`} className="btn btn-ghost btn-sm ml-auto">Open the full meeting</Link>
+      </div>
+      {sections.length === 0 ? <div className="flex flex-col gap-2"><Markdown lines={mom.split('\n')} /></div> : sections.map(sec => (
+        <section key={sec.title}>
+          <h3 className="text-label-lg text-ink mb-1.5">{sec.title}</h3>
+          <ul className="flex flex-col gap-1.5"><Markdown lines={sec.lines} /></ul>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+function MeetingRows({ meeting, tab, transcript, onToggle, onRetry, onChat, regenerating, onRegenerate }: {
   meeting: Meeting
-  open: boolean
+  tab: Tab | null          // which panel is open under this row, if any
   transcript: Loaded | undefined
-  onToggle: () => void
+  onToggle: (tab: Tab) => void
   onRetry: () => void
+  onChat?: () => void   // only owners and managers can chat with a meeting, and rewrite its minutes
+  regenerating: boolean
+  onRegenerate: () => void
 }) {
   const [allTasks, setAllTasks] = useState(false)
   const st = MEETING_STATUS[meeting.status] || { label: meeting.status, tone: 'info' }
   const tasks = meeting.tasks || []
-  const panelId = `transcript-${meeting.id}`
+  const open = tab === 'transcript'
+  const panelId = `${tab ?? 'transcript'}-${meeting.id}`
   return (
     <Fragment>
       <tr className="align-top border-t border-surface-container">
-        <td className="px-4 py-4 font-mono text-[11px] text-ink-2 break-all w-24">{meeting.id}</td>
-        <td className="px-4 py-4 min-w-44">
+        <td className="px-3 py-3 font-mono text-[12px] text-ink-2 whitespace-nowrap"><span className="block max-w-[6.5rem] truncate" title={meeting.id}>{meeting.id}</span></td>
+        <td className="px-3 py-3 min-w-40">
           <Link to={`/meeting/${meeting.id}`} className="text-label-lg text-ink hover:text-coral-deep">{meeting.title}</Link>
           {meeting.department && <p className="text-body-sm text-ink-2">{meeting.department}</p>}
         </td>
-        <td className="px-4 py-4 text-body-sm text-ink whitespace-nowrap">{meetingDay(meeting.date)}</td>
-        <td className="px-4 py-4 text-body-sm text-ink-2 min-w-56"><p className="line-clamp-3">{meeting.summary || 'No summary yet.'}</p></td>
-        <td className="px-4 py-4"><Chip tone={st.tone} dot pulse={st.pulse}>{st.label}</Chip></td>
-        <td className="px-4 py-4 min-w-60">
+        <td className="px-3 py-3 text-body-sm text-ink whitespace-nowrap">{meetingDay(meeting.date)}</td>
+        <td className="px-3 py-3 text-body-sm text-ink-2 min-w-48 max-w-72"><p className="line-clamp-2">{meeting.summary || 'No summary yet.'}</p></td>
+        <td className="px-3 py-3">
+          <Chip tone={st.tone} dot pulse={st.pulse}>{st.label}</Chip>
+          {(meeting.open_risk_count ?? 0) > 0 && <Link to={`/meeting/${meeting.id}`} className="block mt-1.5"><Chip tone="overdue"><Icon name="report" size={12} />{meeting.open_risk_count} open risk{meeting.open_risk_count === 1 ? '' : 's'}</Chip></Link>}
+        </td>
+        <td className="px-3 py-3 min-w-52">
           {tasks.length === 0 ? <p className="text-body-sm text-ink-3">No tasks</p> : (
             <ul className="flex flex-col gap-1.5">
               {(allTasks ? tasks : tasks.slice(0, TASKS_SHOWN)).map(t => (
@@ -59,21 +106,31 @@ function MeetingRows({ meeting, open, transcript, onToggle, onRetry }: {
             </button>
           )}
         </td>
-        <td className="px-4 py-4 text-right">
-          <button type="button" className="btn btn-outline btn-sm" aria-expanded={open} aria-controls={panelId} aria-label={`${open ? 'Hide' : 'Show'} transcript of ${meeting.title}`} onClick={onToggle}>
+        <td className="px-3 py-3"><div className="flex flex-wrap justify-end gap-2 min-w-44">
+          {onChat && (
+            <button type="button" className="btn btn-outline btn-sm" aria-label={`Ask ${meeting.title}`} onClick={onChat}>
+              <Icon name="auto_awesome" size={16} />Ask
+            </button>
+          )}
+          <button type="button" className="btn btn-outline btn-sm" aria-expanded={tab === 'minutes'} aria-controls={`minutes-${meeting.id}`} aria-label={`${tab === 'minutes' ? 'Hide' : 'Show'} minutes of ${meeting.title}`} onClick={() => onToggle('minutes')}>
+            <Icon name="summarize" size={16} />{tab === 'minutes' ? 'Hide' : 'Minutes'}
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" aria-expanded={open} aria-controls={`transcript-${meeting.id}`} aria-label={`${open ? 'Hide' : 'Show'} transcript of ${meeting.title}`} onClick={() => onToggle('transcript')}>
             <Icon name="description" size={16} />{open ? 'Hide' : 'Transcript'}
           </button>
+          </div>
         </td>
       </tr>
-      {open && (
+      {tab && (
         <tr id={panelId}>
           <td colSpan={7} className="px-4 pb-4">
             <div className="tile p-5">
-              {!transcript ? <p role="status" className="text-body-sm text-ink-2 flex items-center gap-2"><Spinner size={14} />Loading transcript…</p>
+              {!transcript ? <p role="status" className="text-body-sm text-ink-2 flex items-center gap-2"><Spinner size={14} />{tab === 'minutes' ? 'Loading minutes…' : 'Loading transcript…'}</p>
                 : transcript.error ? (
                   <p role="alert" className="text-body-sm text-overdue flex flex-wrap items-center gap-3">{transcript.error}<button type="button" className="btn btn-outline btn-sm" onClick={onRetry}>Retry</button></p>
-                ) : transcript.text ? <Transcript text={transcript.text} />
-                  : <p className="text-body-sm text-ink-2">No transcript is available to you for this meeting.</p>}
+                ) : tab === 'minutes' ? <MinutesBody mom={transcript.mom} meetingId={meeting.id} canManage={!!onChat} regenerating={regenerating} onRegenerate={onRegenerate} />
+                  : transcript.text ? <Transcript text={transcript.text} />
+                    : <p className="text-body-sm text-ink-2">No transcript is available to you for this meeting.</p>}
             </div>
           </td>
         </tr>
@@ -85,12 +142,20 @@ function MeetingRows({ meeting, open, transcript, onToggle, onRetry }: {
 export default function MeetingsPage() {
   const { meetings, loading, error, refresh } = useMeetings()
   const navigate = useNavigate()
+  const { userProfile } = useAuth()
+  const canChat = userProfile?.role === 'pm' || userProfile?.role === 'manager'
+  const [chatId, setChatId] = useState('')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [person, setPerson] = useState('')
-  const [openId, setOpenId] = useState('')
+  const { toast } = useToast()
+  const [params] = useSearchParams()
+  const [open, setOpen] = useState<{ id: string; tab: Tab } | null>(null)
+  const [regenerating, setRegenerating] = useState('')   // id of the meeting whose minutes are being rewritten
+  const poll = useRef<ReturnType<typeof setInterval> | null>(null)
+  useEffect(() => () => { if (poll.current) clearInterval(poll.current) }, [])
   const [transcripts, setTranscripts] = useState<Record<string, Loaded>>({})
 
   const counts = { awaiting: 0, processing: 0, completed: 0, failed: 0 }
@@ -110,28 +175,63 @@ export default function MeetingsPage() {
   const filtering = !!(q || from || to || person || statusFilter !== 'all')
   const clear = () => { setSearch(''); setStatusFilter('all'); setFrom(''); setTo(''); setPerson('') }
 
-  async function loadTranscript(id: string) {
+  async function loadTranscript(id: string, tab: Tab = 'transcript') {
     setTranscripts(({ ...next }) => { delete next[id]; return next })
     try {
       const res = await getMeeting(id)
-      setTranscripts(prev => ({ ...prev, [id]: { text: res.data.transcript || '' } }))
+      setTranscripts(prev => ({ ...prev, [id]: { text: res.data.transcript || '', mom: res.data.mom || '' } }))
     } catch (err) {
-      setTranscripts(prev => ({ ...prev, [id]: { error: detailMessage(err, 'Could not load the transcript.') } }))
+      setTranscripts(prev => ({ ...prev, [id]: { error: detailMessage(err, `Could not load the ${tab === 'minutes' ? 'minutes' : 'transcript'}.`) } }))
     }
   }
 
-  function toggle(id: string) {
-    if (openId === id) { setOpenId(''); return }
-    setOpenId(id)
-    if (!transcripts[id] || transcripts[id].error) void loadTranscript(id)
+  async function regenerate(id: string) {
+    setRegenerating(id)
+    toast('The Summary agent is writing the minutes…', 'info', 6000)
+    const before = transcripts[id]?.mom
+    try {
+      await regenerateSummary(id)
+      const started = Date.now()
+      poll.current = setInterval(async () => {
+        try {
+          const res = await getMeeting(id)
+          const mom = res.data.mom || ''
+          if (mom.includes('## ') && mom !== before) {
+            if (poll.current) clearInterval(poll.current)
+            setTranscripts(prev => ({ ...prev, [id]: { ...prev[id], mom } })); setRegenerating(''); toast('Minutes of Meeting ready', 'success'); refresh()
+          } else if (Date.now() - started > 120000) {
+            if (poll.current) clearInterval(poll.current)
+            setRegenerating(''); toast('The minutes are taking longer than usual. Check back in a minute.', 'info')
+          }
+        } catch { /* keep polling */ }
+      }, 5000)
+    } catch {
+      setRegenerating(''); toast('Could not start the Summary agent', 'error')
+    }
+  }
+
+  // The meeting page links here with ?open=minutes:<id>
+  useEffect(() => {
+    const wanted = params.get('open')
+    if (wanted?.startsWith('minutes:')) {
+      const id = wanted.slice('minutes:'.length)
+      setOpen({ id, tab: 'minutes' })
+      void loadTranscript(id, 'minutes')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function toggle(id: string, tab: Tab) {
+    if (open?.id === id && open.tab === tab) { setOpen(null); return }
+    setOpen({ id, tab })
+    if (!transcripts[id] || transcripts[id].error) void loadTranscript(id, tab)
   }
 
   return (
     <div>
       <SectionHeader
-        eyebrow={<><Icon name="forum" size={15} />Every meeting</>}
         title="Meetings"
-        subtitle="Each meeting with its summary, tasks and transcript. Open one to see minutes, decisions and risks."
+        subtitle="Each meeting with its summary and tasks. Read the minutes or the transcript right here, or ask it a question."
         actions={<>
           <button onClick={refresh} className="btn btn-secondary"><Icon name="refresh" size={18} />Refresh</button>
           <button onClick={() => navigate('/pm?upload=1')} className="btn btn-primary"><Icon name="cloud_upload" size={18} />Upload transcript</button>
@@ -156,9 +256,9 @@ export default function MeetingsPage() {
         </div>
       </div>
       <div className="flex flex-wrap items-end gap-3 mb-6">
-        <label className="flex flex-col gap-1"><span className="eyebrow text-ink-2">From</span><input type="date" className="field" value={from} onChange={e => setFrom(e.target.value)} /></label>
-        <label className="flex flex-col gap-1"><span className="eyebrow text-ink-2">To</span><input type="date" className="field" value={to} onChange={e => setTo(e.target.value)} /></label>
-        <label className="flex flex-col gap-1"><span className="eyebrow text-ink-2">Person</span>
+        <label className="flex flex-col gap-1"><span className="text-label-md text-ink-2">From</span><input type="date" className="field" value={from} onChange={e => setFrom(e.target.value)} /></label>
+        <label className="flex flex-col gap-1"><span className="text-label-md text-ink-2">To</span><input type="date" className="field" value={to} onChange={e => setTo(e.target.value)} /></label>
+        <label className="flex flex-col gap-1"><span className="text-label-md text-ink-2">Person</span>
           <select className="field" value={person} onChange={e => setPerson(e.target.value)}>
             <option value="">Anyone</option>
             {people.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -178,13 +278,24 @@ export default function MeetingsPage() {
         <div className="bento overflow-x-auto">
           <table className="w-full text-left">
             <thead>
-              <tr>{['ID', 'Title', 'Meeting date', 'Summary', 'Status', 'Tasks and assignees', 'Transcript'].map(h => <th key={h} scope="col" className="eyebrow text-ink-3 px-4 py-3">{h}</th>)}</tr>
+              <tr>{['ID', 'Title', 'Meeting date', 'Summary', 'Status', 'Tasks and assignees', 'Ask or read'].map(h => <th key={h} scope="col" className="text-label-md text-ink-2 px-3 py-2.5 whitespace-nowrap border-b border-black/8 bg-surface-container-low/60">{h}</th>)}</tr>
             </thead>
             <tbody>
-              {shown.map(m => <MeetingRows key={m.id} meeting={m} open={openId === m.id} transcript={transcripts[m.id]}
-                                           onToggle={() => toggle(m.id)} onRetry={() => void loadTranscript(m.id)} />)}
+              {shown.map(m => <MeetingRows key={m.id} meeting={m} tab={open?.id === m.id ? open.tab : null} transcript={transcripts[m.id]}
+                                           onToggle={tab => toggle(m.id, tab)} onRetry={() => void loadTranscript(m.id, open?.id === m.id ? open.tab : 'transcript')}
+                                           onChat={canChat ? () => setChatId(m.id) : undefined}
+                                           regenerating={regenerating === m.id} onRegenerate={() => void regenerate(m.id)} />)}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {chatId && (
+        <div className="fixed inset-0 z-60 bg-black/30 flex justify-end" onClick={() => setChatId('')}>
+          <div className="w-full max-w-md h-full p-4 flex items-start" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Ask this meeting">
+            <div className="w-full"><ChatPanel key={chatId} meetingId={chatId} autoFocus onClose={() => setChatId('')}
+                                              subtitle={meetings.find(m => m.id === chatId)?.title} /></div>
+          </div>
         </div>
       )}
     </div>

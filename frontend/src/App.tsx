@@ -12,6 +12,7 @@ import KnowledgePage     from './pages/KnowledgePage'
 import MeetingsPage      from './pages/MeetingsPage'
 import CalendarPage      from './pages/CalendarPage'
 import TeamWorkPage      from './pages/TeamWorkPage'
+import TeamDirectory     from './pages/TeamDirectory'
 
 import ConnectExtension  from './pages/ConnectExtension'
 import AppShell          from './components/AppShell'
@@ -20,6 +21,12 @@ import ScrollToTop       from './components/ScrollToTop'
 import { PageMetaProvider } from './lib/pageMeta'
 import NotFound          from './pages/NotFound'
 import type { Role } from './types'
+
+// Owners and managers see each person's work; employees see a read-only directory of who is on the team
+function TeamRoute() {
+  const { userProfile } = useAuth()
+  return userProfile?.role === 'employee' ? <TeamDirectory /> : <TeamWorkPage />
+}
 
 const ROLE_HOME: Record<Role, string> = { pm: '/pm', manager: '/pm', employee: '/employee' }
 
@@ -40,8 +47,8 @@ function AppRoutes() {
       <Route path="/login"       element={<Login />} />
       <Route path="/pm"          element={<ProtectedRoute allow={['pm', 'manager']}><PMDashboard /></ProtectedRoute>} />
       <Route path="/meetings"    element={<ProtectedRoute allow={['pm', 'manager']}><MeetingsPage /></ProtectedRoute>} />
-      <Route path="/calendar"    element={<ProtectedRoute allow={['pm', 'manager']}><CalendarPage /></ProtectedRoute>} />
-      <Route path="/team"        element={<ProtectedRoute allow={['pm', 'manager']}><TeamWorkPage /></ProtectedRoute>} />
+      <Route path="/calendar"    element={<ProtectedRoute><CalendarPage /></ProtectedRoute>} />
+      <Route path="/team"        element={<ProtectedRoute><TeamRoute /></ProtectedRoute>} />
       <Route path="/employee"    element={<ProtectedRoute><EmployeeDashboard /></ProtectedRoute>} />
       <Route path="/manager"     element={<ProtectedRoute allow={['manager', 'pm']}><ManagerDashboard /></ProtectedRoute>} />
       <Route path="/meeting/:id" element={<ProtectedRoute><MeetingDetail /></ProtectedRoute>} />

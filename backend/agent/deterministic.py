@@ -56,13 +56,27 @@ def resolve_deadline(text: str, meeting_date: datetime) -> str | None:
         return None
     base = meeting_date.replace(tzinfo=None)
 
-    if re.search(r'\b(eod|end of (the )?day|today|tonight)\b', t):
-        return base.date().isoformat()
-    if re.search(r'\bend of (the )?week\b', t):
+    # "end of next month" / "end of this week": the end of the period the speaker named, not of the current one
+    month = re.search(r'\bend of (?:the |this |next )?month\b', t)
+    if month:
+        offset = 1 if 'next' in month.group(0) else 0
+        y, m = divmod(base.year * 12 + base.month - 1 + offset, 12)
+        return base.replace(year=y, month=m + 1, day=calendar.monthrange(y, m + 1)[1]).date().isoformat()
+    week = re.search(r'\bend of (?:the |this |next )?week\b', t)
+    if week:
+        if 'next' in week.group(0):
+            return (base + timedelta(days=7 - base.weekday() + 4)).date().isoformat()
         return (base + timedelta(days=(4 - base.weekday()) % 7)).date().isoformat()
-    if re.search(r'\bend of (the )?month\b', t):
-        last = calendar.monthrange(base.year, base.month)[1]
-        return base.replace(day=last).date().isoformat()
+
+    # "EOD" and "end of day" only mean today when nothing else says which day: "EOD Friday" and "EOD tomorrow" keep their day
+    day_end = r'\b(eod|end of (the )?day|close of business|cob)\b'
+    if re.search(day_end, t):
+        rest = re.sub(r'\b(by|at|the|of|on)\b', ' ', re.sub(day_end, ' ', t)).strip()
+        if not rest or rest in ('today', 'tonight'):
+            return base.date().isoformat()
+        t = rest
+    elif re.search(r'\b(today|tonight)\b', t):
+        return base.date().isoformat()
 
     settings = {**_DATE_SETTINGS_BASE, 'RELATIVE_BASE': base}
     parsed = dateparser.parse(t, settings=settings)

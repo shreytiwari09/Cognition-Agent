@@ -26,7 +26,7 @@ export default function ChromeExtensionsLink() {
         chrome://extensions
       </button>
       <span className={`text-[12px] ${copied ? 'text-forest font-semibold' : 'text-ink-3'}`}>
-        {copied ? '✓ Copied! Paste it into the address bar' : '(click to copy)'}
+        {copied ? 'Copied. Paste it into the address bar' : '(click to copy)'}
       </span>
     </span>
   )

@@ -1,4 +1,4 @@
-"""The demo sandbox ("Try the demo"): a visitor signs in with Firebase anonymous auth and gets a private, seeded company.
+"""The demo sandbox ("Explore the live demo"): a visitor signs in with Firebase anonymous auth and gets a private, seeded company.
 
 POST /demo/session builds it (company, roster, open tasks, one past meeting, knowledge and decisions in the agent's
 memory) and makes the visitor its Owner. GET /demo/samples serves the sample transcripts. `cleanup_demo_companies`
@@ -158,7 +158,7 @@ def get_anonymous_uid(credentials: HTTPAuthorizationCredentials = Depends(securi
         log.warning("Demo token verification failed: %s", describe_exc(exc))
         raise HTTPException(status_code=401, detail="Invalid or expired authentication token")
     if (decoded.get("firebase") or {}).get("sign_in_provider") != "anonymous":
-        raise HTTPException(status_code=403, detail="The demo workspace is only for visitors using \"Try the demo\"")
+        raise HTTPException(status_code=403, detail="The demo workspace is only for visitors using \"Explore the live demo\"")
     return decoded["uid"]
 
 

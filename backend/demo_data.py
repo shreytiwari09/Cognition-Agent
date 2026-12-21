@@ -1,4 +1,4 @@
-"""Static content for the demo workspace ("Try the demo"): the company, its people, what the agent already knows,
+"""Static content for the demo workspace ("Explore the live demo"): the company, its people, what the agent already knows,
 its open tasks, one past meeting and three sample transcripts. No logic lives here; routes/demo.py seeds it.
 
 Dates are relative: a task's `days` is the offset from the moment the sandbox is created. The text `{q3_review}`

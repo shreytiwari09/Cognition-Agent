@@ -10,7 +10,7 @@
 //   /meetings    table with transcripts and filters     /calendar  month grid     /team  everyone's tasks by state
 //   /pm          "Follow-ups" card with a run awaiting approval (3 drafts); "Upload transcript" shows the quota line (2 of 5 left)
 //   localStorage.setItem('meetingos_mock', 'demo') then /pm: demo workspace banner + "Use a sample transcript" in the upload form
-//                (the "Try the demo" button on / and /login switches to this profile and reloads)
+//                (the "Explore the live demo" button on / and /login switches to this profile and reloads)
 import type { InternalAxiosRequestConfig } from 'axios'
 import api, { setMockStream } from '../api'
 import type {

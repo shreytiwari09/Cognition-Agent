@@ -469,6 +469,19 @@ async def test_a_risk_without_a_severity_is_saved_as_medium(env):
     assert [(r["title"], r["severity"], r["mitigation"]) for r in env.db.data["meetings/m1"]["risks"]] == [("Vendor may slip", "medium", "")]
 
 
+async def test_a_risk_can_be_turned_into_a_task_with_an_owner_and_deadline(env):
+    risk = ExtractedItem(type="risk", title="Thermal sensor noise", description="Nobody owns the thermal sensor noise", speaker="Meera",
+                         evidence_quote="We decided to launch the new pricing on October 15th")
+    env.scripts.main.script += [ExtractionResult(items=[risk]), plan_call(create(0))]
+    env.scripts.cheap.script += [LessonList(lessons=[]), AIMessage(content="minutes")]
+    await run(env, initial())
+    await run(env, Command(resume=[{"action_id": "a0", "decision": "edit",
+                                    "edits": {"as_task": True, "owner_uid": "u1", "deadline": "2026-10-05"}}], update=APPROVER))
+    created = [t for t in tasks_in(env).values() if t.get("source") == "ai"]
+    assert [(t["title"], t["owner_uid"], t["deadline_date"]) for t in created] == [("Thermal sensor noise", "u1", "2026-10-05")]
+    assert env.db.data["meetings/m1"]["risks"] == []   # it became a task, not a risk record
+
+
 async def test_without_an_approver_the_uploader_is_recorded(env):
     env.scripts.main.script += [EXTRACTION, plan_call(create(0), create(1), create(2))]
     env.scripts.cheap.script += [AIMessage(content="minutes")]
