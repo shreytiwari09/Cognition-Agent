@@ -59,3 +59,6 @@ services:
       - key: APP_NAME
         value: Cognition MeetingOS
     plan: free
+    # Singapore, next to the Neon database (ap-southeast-1): the agent talks to Postgres many times per run
+    region: singapore
+    healthCheckPath: /health
