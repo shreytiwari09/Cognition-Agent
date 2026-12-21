@@ -1,5 +1,5 @@
 // Where the web app lives before the extension is connected (afterwards the connection remembers it)
-const DEFAULT_APP_URL = 'http://localhost:5174'
+const DEFAULT_APP_URL = 'https://cognition-meetingos-five.vercel.app'
 const DEFAULT_SETTINGS = { autoRecord: true, autoCaptions: true, autoSend: true }
 const { meetingTitle, parsePastedTranscript } = globalThis.MeetingOSCaptions
 

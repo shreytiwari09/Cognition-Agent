@@ -9,7 +9,7 @@ import type {
   ApprovalDecision, RiskUpdate, CompanyDocument, CompanyDocumentDetail, DemoSample, TeamWorkMember, FollowupDecision, FollowupOtherRun, FollowupRun, KnowledgeBulkResult, KnowledgeInput, KnowledgeItem, Lesson, Quota, RunEvent, RunResponse, RunStatus, TraceSpan,
 } from './types'
 
-export const API_URL = (import.meta.env.VITE_API_URL || 'https://cognition-meetingos.onrender.com').replace(/\/$/, '')
+export const API_URL = (import.meta.env.VITE_API_URL || 'https://cognition-meetingos-backend-zha9.onrender.com').replace(/\/$/, '')
 const api = axios.create({ baseURL: API_URL })
 
 // Attach Firebase Auth Token to every request to secure endpoints

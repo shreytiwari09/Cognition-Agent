@@ -2,7 +2,7 @@
 # demo workspaces. The calls also keep the Render service warm once a day.
 #
 # Set two repository secrets (Settings > Secrets and variables > Actions):
-#   BACKEND_URL            the backend's base URL, e.g. https://cognition-meetingos.onrender.com (no trailing slash)
+#   BACKEND_URL            the backend's base URL, e.g. https://cognition-meetingos-backend-zha9.onrender.com (no trailing slash)
 #   FOLLOWUP_CRON_SECRET   the same value as FOLLOWUP_CRON_SECRET in the backend's environment
 name: Daily follow-ups
 
