@@ -471,6 +471,15 @@ async def test_knowledge_exact_alias_semantic_and_missing(store):
     assert out['ZED']['found'] is False   # another company's knowledge is never visible
 
 
+async def test_an_acronym_is_only_matched_exactly_so_psr_never_borrows_the_meaning_of_bms(store):
+    await actions.save_knowledge(store, CO, KnowledgeEntryIn(kind='acronym', term='BMS', meaning='Battery Management System'), source='manual')
+    out = await call('lookup_company_knowledge', store, terms=['PSR', 'BMS', 'battery management'], company_id=CO)
+    assert out['PSR']['found'] is False and out['PSR']['entries'] == []     # unknown: the agent can ask for it to be added
+    assert out['BMS']['match'] == 'exact'
+    assert out['battery management']['match'] == 'semantic'                  # a phrase may still match by meaning
+
+
+
 async def test_knowledge_treats_a_missing_score_as_a_match():
     class NoScoreStore:
         async def aget(self, ns, key):

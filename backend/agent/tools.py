@@ -118,6 +118,13 @@ def _passes(score) -> bool:
     return score is None or score >= KNOWLEDGE_MIN_SCORE
 
 
+def _is_acronym(term: str) -> bool:
+    """A short all-capitals word such as PSR or BMS. Two different acronyms look alike to an embedding model, so an
+    acronym is only ever matched exactly: a near miss would give PSR the meaning of BMS."""
+    t = term.strip()
+    return 2 <= len(t) <= 8 and " " not in t and t == t.upper() and any(c.isalpha() for c in t)
+
+
 @_guard
 async def lookup_company_knowledge(terms: list[str], company_id: str, store, viewer: dict | None = None) -> str:
     """Glossary entries, lessons and passages of uploaded documents for each term. With a `viewer` (the MCP server),
@@ -131,7 +138,8 @@ async def lookup_company_knowledge(terms: list[str], company_id: str, store, vie
         if exact:
             entries, match = [exact], "exact"
         else:
-            for hit in await store.asearch(knowledge_ns(company_id), query=term, limit=3):
+            hits = [] if _is_acronym(term) else await store.asearch(knowledge_ns(company_id), query=term, limit=3)
+            for hit in hits:
                 entry = await _knowledge_entry(store, company_id, hit.key, hit) if _passes(hit.score) else None
                 if entry and all(entry["key"] != e["key"] for e in entries):
                     entries.append(entry)
