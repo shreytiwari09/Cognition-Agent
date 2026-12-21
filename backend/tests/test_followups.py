@@ -675,6 +675,14 @@ def test_cron_rejects_a_missing_or_wrong_secret(api):
     assert not any(k.startswith(f"companies/{CO}/followupRuns/") for k in api.db.data)
 
 
+def test_cron_ignores_a_space_or_line_break_pasted_around_the_secret(api):
+    api.monkeypatch.setenv("FOLLOWUP_CRON_SECRET", "s3cret\n")             # what a dashboard paste often leaves behind
+    api.monkeypatch.setattr(demo, "cleanup_demo_companies", lambda: 0)
+    assert api.client.post("/followups/cron", headers={"X-Cron-Secret": "s3cret"}).status_code == 200
+    assert api.client.post("/followups/cron", headers={"X-Cron-Secret": " s3cret "}).status_code == 200
+    assert api.client.post("/followups/cron", headers={"X-Cron-Secret": "s3cre"}).status_code == 401
+
+
 def test_cron_starts_a_run_for_each_real_company_with_work_and_cleans_up_demos(api):
     api.monkeypatch.setenv("FOLLOWUP_CRON_SECRET", "s3cret")
     calls = []

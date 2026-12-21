@@ -91,10 +91,10 @@ def list_runs(user: dict = Depends(require_role("pm", "manager"))):
 @router.post("/cron")
 def cron(x_cron_secret: str | None = Header(None)):
     """Called once a day by a GitHub Actions schedule. Sync on purpose: the demo cleanup blocks on the app's event loop."""
-    expected = os.getenv(CRON_SECRET_ENV, "")
+    expected = os.getenv(CRON_SECRET_ENV, "").strip()   # a value pasted into a dashboard often carries a trailing space or newline
     if not expected:
         raise HTTPException(status_code=503, detail=f"{CRON_SECRET_ENV} is not set")
-    if not hmac.compare_digest((x_cron_secret or "").encode(), expected.encode()):
+    if not hmac.compare_digest((x_cron_secret or "").strip().encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="Invalid cron secret")
     try:
         started = followup_runner.start_runs_for_all_companies()
