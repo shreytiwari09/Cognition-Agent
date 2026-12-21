@@ -47,9 +47,10 @@ services:
       #   sync: false
       # - key: OTEL_SERVICE_NAME
       #   value: cognition-agent
-      # Whisper on Groq, for call audio recorded by the extension (optional; captions are the fallback)
-      - key: GROQ_API_KEY
-        sync: false
+      # Whisper on Groq, for call audio recorded by the extension (optional; captions are the fallback).
+      # Add GROQ_API_KEY in the Render dashboard later if you want audio transcription.
+      # - key: GROQ_API_KEY
+      #   sync: false
       # Firebase Admin service-account JSON, pasted on one line
       - key: FIREBASE_SERVICE_ACCOUNT_KEY
         sync: false
