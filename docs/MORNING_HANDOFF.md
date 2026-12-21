@@ -26,8 +26,8 @@ For Shrey. Plain and short. Everything below was checked against the code on the
 
 | Check | Result |
 |---|---|
-| `cd backend && venv/bin/python -m pytest -q` | 514 passed (also with `-W error`) |
-| `cd frontend && npx vitest run` (same as `npm test`) | 93 tests passed |
+| `cd backend && venv/bin/python -m pytest -q` | 523 passed (also with `-W error`) |
+| `cd frontend && npx vitest run` (same as `npm test`) | 113 tests passed |
 | `cd frontend && npx tsc --noEmit` | exit 0, no output |
 | `cd frontend && npm run build` | passed (only the existing "chunk larger than 500 kB" notice) |
 | `cd extension && node --test` | 25 passed, 0 failed |
